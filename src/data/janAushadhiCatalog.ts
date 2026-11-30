@@ -1,4 +1,5 @@
 import { JanAushadhiMedicine } from '../types/medical';
+import { findCatalogAliasId } from './prescriptionCalibration';
 
 /**
  * Built-in 25-medicine PMBJP (Pradhan Mantri Bhartiya Janaushadhi Pariyojana)
@@ -384,5 +385,5 @@ export function findCatalogMatchForSalt(
     }
   }
 
-  return null;
+  return findCatalogAliasId(genericSalt, brandName ?? '', JAN_AUSHADHI_CATALOG);
 }

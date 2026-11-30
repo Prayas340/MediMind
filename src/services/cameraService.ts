@@ -7,8 +7,8 @@ import {
   ScanInputSource,
 } from '../types/medical';
 
-const OPTIMIZED_WIDTH = 1024;
-const JPEG_COMPRESS_QUALITY = 0.75;
+const OPTIMIZED_WIDTH = 896;
+const JPEG_COMPRESS_QUALITY = 0.72;
 
 function stripDataUriPrefix(raw: string): string {
   const commaIndex = raw.indexOf(',');

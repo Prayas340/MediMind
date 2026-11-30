@@ -1,5 +1,9 @@
 import { GoogleGenAI, Schema, Type } from '@google/genai';
 import { findCatalogMatchForSalt } from '../data/janAushadhiCatalog';
+import {
+  PRESCRIPTION_HANDWRITING_GUIDE,
+  findExtendedGenericAlternative,
+} from '../data/prescriptionCalibration';
 import { ROUTINE_WINDOW_DEFAULTS } from '../theme/colors';
 import {
   DecodedPrescriptionResult,
@@ -42,7 +46,9 @@ Analyze the attached image carefully and perform ALL tasks in one grounded JSON 
    - Check across all medicines in this prescription for duplicate active compounds (e.g., two brands both containing Paracetamol or Aceclofenac), drug interactions, or alcohol/food cautions. Populate safetyWarnings[].
 
 5. Vernacular spoken patient guidance:
-   - Write natural, respectful, clear spoken dosage instructions for each medicine in English ("en"), Bengali ("bn", Bengali script for bn-IN TTS), and Hindi ("hi", Devanagari script for hi-IN TTS).`;
+   - Write concise, clear spoken dosage instructions for each medicine in English ("en"), Bengali ("bn", Bengali script for bn-IN TTS), and Hindi ("hi", Devanagari script for hi-IN TTS).
+
+${PRESCRIPTION_HANDWRITING_GUIDE}`;
 
 const PRESCRIPTION_RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -301,7 +307,11 @@ function inferSlotsFromDosagePattern(dosagePattern: string): RawGeminiSlot[] {
     }));
   }
 
-  if (normalized.includes('BD') || normalized.includes('BID')) {
+  if (
+    normalized.includes('BD') ||
+    normalized.includes('BID') ||
+    /O[-—]+O/.test(normalized)
+  ) {
     return (['Morning', 'Night'] as const).map((period) => ({
       timeOfDay: period,
       ...ROUTINE_WINDOW_DEFAULTS[period],
@@ -309,8 +319,16 @@ function inferSlotsFromDosagePattern(dosagePattern: string): RawGeminiSlot[] {
     }));
   }
 
-  if (normalized.includes('HS')) {
+  if (normalized.includes('HS') || normalized.includes('BEDTIME')) {
     return [{ timeOfDay: 'Night', ...ROUTINE_WINDOW_DEFAULTS.Night, scheduledTime: ROUTINE_WINDOW_DEFAULTS.Night.time }];
+  }
+
+  if (
+    normalized.includes('SOS') ||
+    normalized.includes('PRN') ||
+    normalized.includes('STAT')
+  ) {
+    return [{ timeOfDay: 'Morning', ...ROUTINE_WINDOW_DEFAULTS.Morning, scheduledTime: ROUTINE_WINDOW_DEFAULTS.Morning.time }];
   }
 
   return [{ timeOfDay: 'Morning', ...ROUTINE_WINDOW_DEFAULTS.Morning, scheduledTime: ROUTINE_WINDOW_DEFAULTS.Morning.time }];
@@ -491,16 +509,28 @@ export async function decodePrescriptionWithGemini(
         ? rawMed.brandMrpInr
         : null;
 
-    // Cross-match against the 25-medicine PMBJP Jan Aushadhi reference catalog first,
-    // falling back to Gemini Google Search-grounded results for salts outside the quick list.
+    // Cross-match against the 25-medicine PMBJP Jan Aushadhi reference catalog and
+    // fast dataset-calibrated generic dictionary first before falling back to AI alternatives.
     const catalogMatch = findCatalogMatchForSalt(
       genericSalt,
       strengthMg,
       brandName
     );
+    const extendedMatch = catalogMatch
+      ? null
+      : findExtendedGenericAlternative(
+          medicineId,
+          genericSalt,
+          strengthMg,
+          brandName,
+          brandMrpInr
+        );
 
     const resolvedBrandMrp =
-      brandMrpInr ?? (catalogMatch ? catalogMatch.averageBrandPriceInr : null);
+      brandMrpInr ??
+      (catalogMatch
+        ? catalogMatch.averageBrandPriceInr
+        : extendedMatch?.referenceBrandMrpInr ?? null);
 
     let genericAlternative: GenericAlternative | null = null;
     const alt = rawMed.genericAlternative;
@@ -532,6 +562,8 @@ export async function decodePrescriptionWithGemini(
         compoundMatchVerified: true,
         usageNote: catalogMatch.usageNote,
       };
+    } else if (extendedMatch) {
+      genericAlternative = extendedMatch.alternative;
     } else if (alt?.genericName) {
       const genericPriceInr =
         typeof alt.genericPriceInr === 'number' && alt.genericPriceInr >= 0
