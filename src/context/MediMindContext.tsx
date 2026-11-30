@@ -165,9 +165,23 @@ export const MediMindProvider: React.FC<{
   const [isCloudSynced, setIsCloudSynced] = useState<boolean>(false);
 
   const slotsRef = useRef<TimetableSlot[]>([]);
+  const prescriptionsRef = useRef<Prescription[]>([]);
+  const medicinesRef = useRef<MedicineItem[]>([]);
+  const warningsRef = useRef<SafetyWarning[]>([]);
+  const committedPrescriptionIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     slotsRef.current = timetableSlots;
   }, [timetableSlots]);
+  useEffect(() => {
+    prescriptionsRef.current = prescriptions;
+  }, [prescriptions]);
+  useEffect(() => {
+    medicinesRef.current = medicines;
+  }, [medicines]);
+  useEffect(() => {
+    warningsRef.current = safetyWarnings;
+  }, [safetyWarnings]);
 
   const persistSnapshot = useCallback(
     async (next: {
@@ -432,9 +446,75 @@ export const MediMindProvider: React.FC<{
     };
   }, [markSlotCompletedFromAction, scheduleRebuzzForSlot]);
 
+  const commitDecodedResult = useCallback(
+    async (decoded: DecodedPrescriptionResult) => {
+      if (committedPrescriptionIdsRef.current.has(decoded.prescription.id)) {
+        return decoded.timetableSlots.length;
+      }
+      committedPrescriptionIdsRef.current.add(decoded.prescription.id);
+
+      const scheduledSlots: TimetableSlot[] = [];
+      for (const slot of decoded.timetableSlots) {
+        const { notificationId, followUpNotificationId } =
+          await scheduleDoseSlotAlarms(slot);
+        scheduledSlots.push({
+          ...slot,
+          notificationId,
+          followUpNotificationId,
+        });
+      }
+
+      const nextPrescriptions = [
+        decoded.prescription,
+        ...prescriptionsRef.current,
+      ];
+      const nextMedicines = [
+        ...decoded.prescription.medicines,
+        ...medicinesRef.current,
+      ];
+      const nextSlots = [...slotsRef.current, ...scheduledSlots];
+      const nextWarnings = [
+        ...decoded.safetyWarnings,
+        ...warningsRef.current,
+      ];
+
+      prescriptionsRef.current = nextPrescriptions;
+      medicinesRef.current = nextMedicines;
+      slotsRef.current = nextSlots;
+      warningsRef.current = nextWarnings;
+
+      setPrescriptions(nextPrescriptions);
+      setMedicines(nextMedicines);
+      setTimetableSlots(nextSlots);
+      setSafetyWarnings(nextWarnings);
+
+      await persistSnapshot({
+        prescriptions: nextPrescriptions,
+        medicines: nextMedicines,
+        timetableSlots: nextSlots,
+        safetyWarnings: nextWarnings,
+      });
+
+      try {
+        await savePrescriptionAndTimetableToFirestore(
+          userId,
+          decoded.prescription,
+          scheduledSlots
+        );
+        setIsCloudSynced(true);
+      } catch {
+        // Saved locally in AsyncStorage; Cloud Firestore sync will retry on reconnect.
+      }
+
+      return scheduledSlots.length;
+    },
+    [persistSnapshot, userId]
+  );
+
   /**
-   * Optimizes the prescription image (1024px JPEG, 0.75 compression) via cameraService
-   * and decodes handwriting, routine slots, Jan Aushadhi compound matches, and safety alerts via Gemini.
+   * Optimizes the prescription image (1024px JPEG, 0.75 compression) via cameraService,
+   * validates & decodes medicines, times, and Jan Aushadhi cheap generic alternatives,
+   * and immediately commits valid prescriptions into Today’s Timetable, Generics, and Firestore.
    */
   const handlePrescriptionScan = useCallback(
     async (payload: OptimizedPrescriptionImage | ScanRequestPayload) => {
@@ -462,85 +542,36 @@ export const MediMindProvider: React.FC<{
           optimized,
           geminiApiKey
         );
+        const committedSlotsCount = await commitDecodedResult(decoded);
         setDecodedDraft(decoded);
-        setSafetyWarnings(decoded.safetyWarnings);
         setScanStatusMessage(
-          `Decoded ${decoded.prescription.medicines.length} prescribed medicines and ${decoded.timetableSlots.length} daily schedule slots.`
+          `Decoded ${decoded.prescription.medicines.length} medicines and added ${committedSlotsCount} daily dose times to Today’s Timetable & Generic Alternatives.`
         );
       } catch (error) {
         const message =
           error instanceof Error
             ? error.message
-            : 'Unable to analyze prescription image right now.';
+            : 'Invalid prescription. Unable to analyze image right now.';
         setScanError(message);
       } finally {
         setIsScanning(false);
       }
     },
-    [geminiApiKey]
+    [commitDecodedResult, geminiApiKey]
   );
 
   /**
-   * Persists the decoded prescription & scheduled doses to Cloud Firestore (users/{uid}/...)
-   * and UID-scoped AsyncStorage, and activates recurring Android alarms.
+   * Ensures the decoded prescription is saved and navigates straight to Today’s Timetable.
    */
   const handleCommitDecodedPrescription = useCallback(async () => {
-    if (!decodedDraft) {
-      return;
+    if (decodedDraft) {
+      await commitDecodedResult(decodedDraft);
+      setDecodedDraft(null);
+      setCapturedImageUri(null);
+      setScanStatusMessage(null);
     }
-
-    const scheduledSlots: TimetableSlot[] = [];
-    for (const slot of decodedDraft.timetableSlots) {
-      const { notificationId, followUpNotificationId } =
-        await scheduleDoseSlotAlarms(slot);
-      scheduledSlots.push({
-        ...slot,
-        notificationId,
-        followUpNotificationId,
-      });
-    }
-
-    const nextPrescriptions = [decodedDraft.prescription, ...prescriptions];
-    const nextMedicines = [...decodedDraft.prescription.medicines, ...medicines];
-    const nextSlots = [...timetableSlots, ...scheduledSlots];
-    const nextWarnings = [...decodedDraft.safetyWarnings, ...safetyWarnings];
-
-    setPrescriptions(nextPrescriptions);
-    setMedicines(nextMedicines);
-    setTimetableSlots(nextSlots);
-    setSafetyWarnings(nextWarnings);
-    setDecodedDraft(null);
-    setCapturedImageUri(null);
-    setScanStatusMessage(null);
-
-    await persistSnapshot({
-      prescriptions: nextPrescriptions,
-      medicines: nextMedicines,
-      timetableSlots: nextSlots,
-      safetyWarnings: nextWarnings,
-    });
-
-    try {
-      await savePrescriptionAndTimetableToFirestore(
-        userId,
-        decodedDraft.prescription,
-        scheduledSlots
-      );
-      setIsCloudSynced(true);
-    } catch {
-      // Saved locally in AsyncStorage; Cloud Firestore sync will retry on reconnect.
-    }
-
     setActiveTab('Today');
-  }, [
-    decodedDraft,
-    medicines,
-    persistSnapshot,
-    prescriptions,
-    safetyWarnings,
-    timetableSlots,
-    userId,
-  ]);
+  }, [commitDecodedResult, decodedDraft]);
 
   /**
    * Toggles dose completion state for a timetable row, cancels any pending

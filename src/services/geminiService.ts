@@ -14,11 +14,14 @@ import {
 } from '../types/medical';
 
 const PRIMARY_GEMINI_MODEL =
-  process.env.EXPO_PUBLIC_GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
-const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash';
+  process.env.EXPO_PUBLIC_GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 
 const PRESCRIPTION_DECODER_PROMPT = `You are MediMind's clinical pharmacist and Indian prescription decoder.
-Analyze the attached handwritten or printed medical prescription image carefully and perform ALL tasks in one grounded JSON response:
+Analyze the attached image carefully and perform ALL tasks in one grounded JSON response:
+
+0. Prescription Validity Check (CRITICAL):
+   - First determine whether the image actually shows a readable medical prescription, doctor's Rx note, hospital discharge summary, or medication strip/label with legible prescribed medicines.
+   - If the image is blank, severely blurry/unreadable, random non-medical content, or you cannot confidently decipher any medicine names, set isValidPrescription: false, invalidReason: "Invalid prescription — unable to read legible prescribed medicines.", and medicines: []. Do NOT guess or fabricate medicines.
 
 1. Decode messy doctor handwriting and Indian medical shorthand (OD, BD, TDS, QID, HS, SOS, AC, PC, 1-0-1, 1-1-1, 0-0-1, Tab, Cap, Syr):
    - Extract doctorName, clinicName, diagnosisSummary, and every prescribed medicine's brandName, exact active chemical composition/salt with mg strength (INN name, e.g. "Amoxicillin 500mg + Clavulanic Acid 125mg"), dosagePattern, mealTiming ("Before Food" | "After Food" | "Empty Stomach" | "With Food" | "Anytime"), durationDays (integer or null), and a clear plainLanguagePurpose.
@@ -31,9 +34,9 @@ Analyze the attached handwritten or printed medical prescription image carefully
      * Night -> "21:30" (hour: 21, minute: 30)
    - If explicit clock times are written, set timeOfDay to the closest window and provide exact 24-hour scheduledTime ("HH:mm"), hour, and minute.
 
-3. Compound-matched Jan Aushadhi & Indian generic comparison (use Google Search grounding):
-   - Compare the exact chemical salt and mg strength against PMBJP (Pradhan Mantri Bhartiya Janaushadhi Pariyojana) and reputable Indian generic equivalents (e.g., Zeelab, DavaIndia, Cipla Generic).
-   - Return genericName, pmbjpCode (official PMBJP drug code if found, else null), manufacturer, brandMrpInr (estimated strip/unit MRP in INR or null), genericPriceInr (estimated INR price or null), savingsPercent, isJanAushadhi, and compoundMatchVerified (set true ONLY if active chemical salt AND strength match 100%).
+3. Affordable & Jan Aushadhi Indian generic comparison:
+   - Compare the exact chemical salt and mg strength against PMBJP (Pradhan Mantri Bhartiya Janaushadhi Pariyojana) and reputable affordable Indian generic equivalents (e.g., Zeelab, DavaIndia, Cipla Generic).
+   - Return genericName, pmbjpCode (official PMBJP drug code if known, else null), manufacturer, brandMrpInr (estimated strip/unit MRP in INR or null), genericPriceInr (estimated INR price or null), savingsPercent, isJanAushadhi, and compoundMatchVerified (set true ONLY if active chemical salt AND strength match 100%).
 
 4. Safety & duplicate salt audit:
    - Check across all medicines in this prescription for duplicate active compounds (e.g., two brands both containing Paracetamol or Aceclofenac), drug interactions, or alcohol/food cautions. Populate safetyWarnings[].
@@ -44,6 +47,15 @@ Analyze the attached handwritten or printed medical prescription image carefully
 const PRESCRIPTION_RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
+    isValidPrescription: {
+      type: Type.BOOLEAN,
+      description: 'True only if the image is a readable medical prescription containing identifiable medicines.',
+    },
+    invalidReason: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Reason when isValidPrescription is false.',
+    },
     doctorName: {
       type: Type.STRING,
       description: 'Prescribing doctor name or "Prescribing Physician" if illegible.',
@@ -168,7 +180,7 @@ const PRESCRIPTION_RESPONSE_SCHEMA: Schema = {
       },
     },
   },
-  required: ['doctorName', 'diagnosisSummary', 'medicines', 'safetyWarnings'],
+  required: ['isValidPrescription', 'doctorName', 'diagnosisSummary', 'medicines', 'safetyWarnings'],
 };
 
 interface RawGeminiSlot {
@@ -214,6 +226,8 @@ interface RawGeminiWarning {
 }
 
 interface RawGeminiPrescription {
+  isValidPrescription?: boolean;
+  invalidReason?: string | null;
   doctorName?: string;
   clinicName?: string | null;
   diagnosisSummary?: string;
@@ -344,13 +358,13 @@ function extractJsonText(rawText: string): string {
 
 function resolveApiKey(apiKeyOverride?: string): string {
   const key =
-    apiKeyOverride?.trim() ||
     process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim() ||
+    apiKeyOverride?.trim() ||
     '';
 
   if (!key) {
     throw new Error(
-      'Gemini API key not configured. Add EXPO_PUBLIC_GEMINI_API_KEY to .env or save your Gemini API key in Records > Settings.'
+      'Prescription scanner service is currently unavailable. Please try again later.'
     );
   }
   return key;
@@ -360,55 +374,69 @@ async function generatePrescriptionJsonWithFallback(
   ai: GoogleGenAI,
   optimizedImage: OptimizedPrescriptionImage
 ) {
-  const requestPayload = {
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          {
-            inlineData: {
-              mimeType: 'image/jpeg',
-              data: optimizedImage.base64,
-            },
-          },
-          { text: PRESCRIPTION_DECODER_PROMPT },
-        ],
+  const baseParts = [
+    {
+      inlineData: {
+        mimeType: 'image/jpeg',
+        data: optimizedImage.base64,
       },
-    ],
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: PRESCRIPTION_RESPONSE_SCHEMA,
-      tools: [{ googleSearch: {} }],
-      temperature: 0.1,
     },
-  };
+    { text: PRESCRIPTION_DECODER_PROMPT },
+  ];
 
-  try {
-    return await ai.models.generateContent({
-      model: PRIMARY_GEMINI_MODEL,
-      ...requestPayload,
-    });
-  } catch (primaryError) {
-    const message =
-      primaryError instanceof Error ? primaryError.message : String(primaryError);
-    const shouldTryFallback =
-      PRIMARY_GEMINI_MODEL !== FALLBACK_GEMINI_MODEL &&
-      /(not found|404|unsupported|invalid model|model)/i.test(message);
+  const candidateModels = Array.from(
+    new Set([
+      PRIMARY_GEMINI_MODEL,
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-3.8-flash',
+    ])
+  );
 
-    if (!shouldTryFallback) {
-      throw primaryError;
+  const attempts: Array<{ model: string; useSearch: boolean }> = [
+    ...candidateModels.map((model) => ({ model, useSearch: false })),
+    { model: candidateModels[0], useSearch: true },
+  ];
+
+  let lastError: unknown = null;
+
+  for (const attempt of attempts) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
+    try {
+      return await ai.models.generateContent({
+        model: attempt.model,
+        contents: [
+          {
+            role: 'user',
+            parts: baseParts,
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: PRESCRIPTION_RESPONSE_SCHEMA,
+          ...(attempt.useSearch ? { tools: [{ googleSearch: {} }] } : {}),
+          temperature: 0.1,
+          abortSignal: controller.signal,
+        },
+      });
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    return ai.models.generateContent({
-      model: FALLBACK_GEMINI_MODEL,
-      ...requestPayload,
-    });
   }
+
+  throw lastError instanceof Error
+    ? new Error(
+        'Unable to process prescription right now. Check your connection and capture a clear photo to retry.'
+      )
+    : new Error('Unable to process prescription right now. Please retry.');
 }
 
 /**
- * Decodes a compressed prescription JPEG via @google/genai (Gemini Vision + Google Search grounding)
- * into structured medicines, 24-hour routine timetable slots, compound-matched Jan Aushadhi generics,
+ * Decodes a compressed prescription JPEG silently behind the scenes into structured medicines,
+ * 24-hour routine timetable slots, compound-matched Jan Aushadhi generics,
  * duplicate-salt safety alerts, and vernacular voice guidance.
  */
 export async function decodePrescriptionWithGemini(
@@ -421,17 +449,26 @@ export async function decodePrescriptionWithGemini(
   const response = await generatePrescriptionJsonWithFallback(ai, optimizedImage);
   const responseText = response.text;
   if (!responseText) {
-    throw new Error('Gemini returned an empty response for this prescription.');
+    throw new Error('Invalid prescription — unable to extract legible medicines.');
   }
 
-  const parsed = JSON.parse(extractJsonText(responseText)) as RawGeminiPrescription;
+  let parsed: RawGeminiPrescription;
+  try {
+    parsed = JSON.parse(extractJsonText(responseText)) as RawGeminiPrescription;
+  } catch {
+    throw new Error(
+      'Invalid prescription — unable to understand the prescription text cleanly.'
+    );
+  }
+
   const prescriptionId = createId('rx', 0);
   const scanIso = new Date().toISOString();
 
   const rawMedicines = Array.isArray(parsed.medicines) ? parsed.medicines : [];
-  if (rawMedicines.length === 0) {
+  if (parsed.isValidPrescription === false || rawMedicines.length === 0) {
     throw new Error(
-      'No medicines could be confidently decoded from this image. Please capture a sharper photo in good light.'
+      parsed.invalidReason?.trim() ||
+        'Invalid prescription. This image does not contain readable prescribed medicines.'
     );
   }
 

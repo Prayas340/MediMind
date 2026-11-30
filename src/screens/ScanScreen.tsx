@@ -36,6 +36,7 @@ export const ScanScreen: React.FC = () => {
     handleCommitDecodedPrescription,
     clearTransientScanState,
     openMedicineDetail,
+    setActiveTab,
   } = useMediMind();
 
   const [permission, requestPermission] = useCameraPermissions();
@@ -268,13 +269,39 @@ export const ScanScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {/* Honest API / Capture Status Notice (Zero Mock Fallback) */}
+      {/* Prescription Status & Invalid Image Notice */}
       {!isScanning && (pickerError || scanError || scanStatusMessage) ? (
-        <View className="border border-[#8EB69B] rounded-2xl p-4 bg-[#8EB69B]/20 gap-1">
-          <Text className="font-grotesk-bold text-xs uppercase tracking-wider text-[#235347]">
-            {pickerError || scanError ? 'Scan Status' : 'Pipeline Status'}
+        <View
+          className={`border rounded-2xl p-4 gap-1 ${
+            (pickerError || scanError) &&
+            /invalid/i.test(pickerError || scanError || '')
+              ? 'border-[#235347] bg-[#235347]'
+              : 'border-[#8EB69B] bg-[#8EB69B]/20'
+          }`}
+        >
+          <Text
+            className={`font-grotesk-bold text-xs uppercase tracking-wider ${
+              (pickerError || scanError) &&
+              /invalid/i.test(pickerError || scanError || '')
+                ? 'text-[#DAF1DE]'
+                : 'text-[#235347]'
+            }`}
+          >
+            {(pickerError || scanError) &&
+            /invalid/i.test(pickerError || scanError || '')
+              ? 'Invalid Prescription'
+              : pickerError || scanError
+                ? 'Scan Status'
+                : 'Added to Routine'}
           </Text>
-          <Text className="font-garamond text-sm leading-5 text-[#235347]">
+          <Text
+            className={`font-garamond text-sm leading-5 ${
+              (pickerError || scanError) &&
+              /invalid/i.test(pickerError || scanError || '')
+                ? 'text-[#DAF1DE]'
+                : 'text-[#235347]'
+            }`}
+          >
             {pickerError ?? scanError ?? scanStatusMessage}
           </Text>
         </View>
@@ -405,17 +432,31 @@ export const ScanScreen: React.FC = () => {
             })}
           </View>
 
-          <Pressable
-            onPress={() => void handleCommitDecodedPrescription()}
-            accessibilityRole="button"
-            className="w-full bg-[#235347] rounded-xl py-4 px-5 flex-row items-center justify-center gap-3"
-          >
-            {/* ICON_SLOT: commit_timetable */}
-            <IconSlot name="commit_timetable" size="sm" inverted />
-            <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
-              Save to My Routine & Firestore
-            </Text>
-          </Pressable>
+          <View className="gap-2.5">
+            <Pressable
+              onPress={() => void handleCommitDecodedPrescription()}
+              accessibilityRole="button"
+              className="w-full bg-[#235347] rounded-xl py-4 px-5 flex-row items-center justify-center gap-3"
+            >
+              {/* ICON_SLOT: commit_timetable */}
+              <IconSlot name="commit_timetable" size="sm" inverted />
+              <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
+                Open Today’s Timetable
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setActiveTab('Generics')}
+              accessibilityRole="button"
+              className="w-full border border-[#235347] rounded-xl py-3.5 px-5 flex-row items-center justify-center gap-3 bg-[#DAF1DE]"
+            >
+              {/* ICON_SLOT: verified_salt */}
+              <IconSlot name="verified_salt" size="sm" />
+              <Text className="font-grotesk-bold text-sm text-[#235347]">
+                Compare Cheap Generic Alternatives
+              </Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
     </ScrollView>

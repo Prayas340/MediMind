@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Image,
@@ -6,13 +6,12 @@ import {
   Pressable,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { IconSlot } from '../components/IconSlot';
 import { SafetyAlertBanner } from '../components/SafetyAlertBanner';
 import { useMediMind } from '../context/MediMindContext';
-import { MEDIMIND_COLORS, VOICE_LANGUAGE_OPTIONS } from '../theme/colors';
+import { VOICE_LANGUAGE_OPTIONS } from '../theme/colors';
 import { Prescription } from '../types/medical';
 import { formatRecordDate } from '../utils/formatting';
 
@@ -24,12 +23,10 @@ export const RecordsScreen: React.FC = () => {
     user,
     prescriptions,
     voiceLanguage,
-    geminiApiKey,
     isHydrated,
     isCloudSynced,
     alarmFeedback,
     setVoiceLanguage,
-    setGeminiApiKey,
     handleClearAllData,
     handleSignOut,
     handleTestAlarmBuzz,
@@ -38,25 +35,6 @@ export const RecordsScreen: React.FC = () => {
 
   const [selectedPrescription, setSelectedPrescription] =
     useState<Prescription | null>(null);
-  const [apiKeyDraft, setApiKeyDraft] = useState<string>(geminiApiKey);
-  const [apiKeySavedNotice, setApiKeySavedNotice] = useState<string | null>(
-    null
-  );
-
-  useEffect(() => {
-    setApiKeyDraft(geminiApiKey);
-  }, [geminiApiKey]);
-
-  const hasEnvApiKey = Boolean(process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim());
-
-  const onSaveApiKey = async () => {
-    await setGeminiApiKey(apiKeyDraft);
-    setApiKeySavedNotice(
-      apiKeyDraft.trim()
-        ? 'Gemini API key saved locally.'
-        : 'Local Gemini API key cleared.'
-    );
-  };
 
   const sortedPrescriptions = useMemo(() => {
     return [...prescriptions].sort(
@@ -232,50 +210,6 @@ export const RecordsScreen: React.FC = () => {
                 );
               })}
             </View>
-          </View>
-
-          <View className="gap-2.5 border border-[#8EB69B] rounded-2xl p-4 bg-[#DAF1DE]">
-            <View className="flex-row items-center justify-between gap-2">
-              <Text className="font-fraunces text-base text-[#235347]">
-                Gemini Decoder Key
-              </Text>
-              <Text className="font-grotesk-medium text-xs text-[#235347]/75">
-                {geminiApiKey || hasEnvApiKey ? 'Configured' : 'Required for Scan'}
-              </Text>
-            </View>
-            <Text className="font-garamond text-sm leading-5 text-[#235347]/80">
-              Uses EXPO_PUBLIC_GEMINI_API_KEY when set, or enter a Gemini API
-              key stored locally on this device.
-            </Text>
-            <View className="flex-row items-center gap-2">
-              <TextInput
-                value={apiKeyDraft}
-                onChangeText={(text) => {
-                  setApiKeyDraft(text);
-                  setApiKeySavedNotice(null);
-                }}
-                placeholder="Paste Gemini API key..."
-                placeholderTextColor={`${MEDIMIND_COLORS.pine}80`}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                className="flex-1 border border-[#8EB69B] rounded-xl px-3 py-2 font-grotesk text-xs text-[#235347] bg-[#DAF1DE]"
-              />
-              <Pressable
-                onPress={() => void onSaveApiKey()}
-                accessibilityRole="button"
-                className="bg-[#235347] rounded-xl px-3.5 py-2.5"
-              >
-                <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
-                  Save
-                </Text>
-              </Pressable>
-            </View>
-            {apiKeySavedNotice ? (
-              <Text className="font-garamond text-xs text-[#235347]/80">
-                {apiKeySavedNotice}
-              </Text>
-            ) : null}
           </View>
 
           <View className="border border-[#8EB69B] bg-[#DAF1DE] rounded-2xl p-4 gap-3">
