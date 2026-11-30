@@ -1,0 +1,430 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { IconSlot } from '../components/IconSlot';
+import { useMediMind } from '../context/MediMindContext';
+import { JAN_AUSHADHI_CATALOG } from '../data/janAushadhiCatalog';
+import { MEDIMIND_COLORS } from '../theme/colors';
+import {
+  calculateEstimatedSavings,
+  formatInr,
+  formatSavingsPercent,
+} from '../utils/formatting';
+
+const GENERICS_PHONE_PINE = require('../../assets/icons/generics-phone-pine.png');
+const GENERICS_PHONE_MINT = require('../../assets/icons/generics-phone-mint.png');
+
+type GenericsFilterMode = 'all' | 'scanned';
+
+export const GenericsScreen: React.FC = () => {
+  const { medicines, setActiveTab, openMedicineDetail } = useMediMind();
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [filterMode, setFilterMode] = useState<GenericsFilterMode>('all');
+
+  const filteredMedicines = useMemo(() => {
+    const trimmed = searchQuery.trim().toLowerCase();
+    if (!trimmed) {
+      return medicines;
+    }
+
+    return medicines.filter((item) => {
+      const saltMatch = item.genericSalt.toLowerCase().includes(trimmed);
+      const brandMatch = item.brandName.toLowerCase().includes(trimmed);
+      const genericMatch =
+        item.genericAlternative?.genericName.toLowerCase().includes(trimmed) ??
+        false;
+      const purposeMatch = item.plainLanguagePurpose
+        .toLowerCase()
+        .includes(trimmed);
+      return saltMatch || brandMatch || genericMatch || purposeMatch;
+    });
+  }, [medicines, searchQuery]);
+
+  const filteredCatalog = useMemo(() => {
+    const trimmed = searchQuery.trim().toLowerCase();
+    if (!trimmed) {
+      return JAN_AUSHADHI_CATALOG;
+    }
+
+    return JAN_AUSHADHI_CATALOG.filter((entry) => {
+      const haystack = [
+        entry.genericName,
+        entry.activeComposition,
+        entry.commonBrandExamples,
+        entry.therapeuticUse,
+        entry.category,
+        entry.pmbjpCode,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(trimmed);
+    });
+  }, [searchQuery]);
+
+  const savingsSummary = useMemo(
+    () => calculateEstimatedSavings(filteredMedicines),
+    [filteredMedicines]
+  );
+
+  return (
+    <ScrollView
+      className="flex-1 bg-[#DAF1DE]"
+      contentContainerClassName="px-5 pt-6 pb-10 gap-6"
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Header, Search Input & Filter Toggle */}
+      <View className="gap-4 pb-4 border-b border-[#8EB69B]">
+        <View className="gap-1">
+          <Text className="font-fraunces-bold text-3xl text-[#235347]">
+            Generic Alternatives
+          </Text>
+          <Text className="font-grotesk text-xs text-[#235347]/75">
+            Exact active-salt parity across prescribed brands & PMBJP reference rates
+          </Text>
+        </View>
+
+        <View className="border border-[#8EB69B] rounded-xl px-3.5 py-2.5 bg-[#DAF1DE] flex-row items-center gap-3">
+          {/* ICON_SLOT: search_generics */}
+          <IconSlot name="search_generics" size="sm" />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search by salt, brand, or condition..."
+            placeholderTextColor={`${MEDIMIND_COLORS.pine}80`}
+            className="flex-1 font-grotesk text-sm text-[#235347] p-0"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {searchQuery.length > 0 ? (
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              accessibilityRole="button"
+              className="px-2 py-0.5 rounded-md bg-[#8EB69B]/30"
+            >
+              <Text className="font-grotesk-medium text-xs text-[#235347]">
+                Clear
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View className="flex-row gap-2">
+          {(
+            [
+              {
+                key: 'all',
+                label: 'All 25 Jan Aushadhi Examples',
+              },
+              {
+                key: 'scanned',
+                label: 'My Scanned Rx Matches',
+              },
+            ] as const
+          ).map((option) => {
+            const isSelected = filterMode === option.key;
+            return (
+              <Pressable
+                key={option.key}
+                onPress={() => setFilterMode(option.key)}
+                accessibilityRole="button"
+                className={`flex-1 py-2.5 px-3 rounded-xl border items-center justify-center ${
+                  isSelected
+                    ? 'bg-[#235347] border-[#235347]'
+                    : 'bg-[#DAF1DE] border-[#8EB69B]'
+                }`}
+              >
+                <Text
+                  className={`font-grotesk-bold text-xs text-center ${
+                    isSelected ? 'text-[#DAF1DE]' : 'text-[#235347]'
+                  }`}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Scanned Prescription Matches Section */}
+      <View className="gap-4">
+        {medicines.length === 0 ? (
+          <View className="border border-[#8EB69B] bg-[#DAF1DE] rounded-2xl p-6 gap-5">
+            <View className="flex-row items-center gap-3">
+              {/* ICON_SLOT: generics_empty */}
+              <Image
+                source={GENERICS_PHONE_PINE}
+                style={{ width: 28, height: 28 }}
+                resizeMode="contain"
+                accessibilityLabel="Phone prescription comparison icon"
+              />
+              <Text className="font-fraunces text-xl text-[#235347] flex-1">
+                Salt-Matched Cost Saver
+              </Text>
+            </View>
+
+            <Text className="font-garamond text-base leading-6 text-[#235347]/85">
+              Scan a prescription to automatically compare expensive brand
+              prices against identical-salt generic equivalents.
+            </Text>
+
+            <Pressable
+              onPress={() => setActiveTab('Scan')}
+              accessibilityRole="button"
+              className="bg-[#235347] rounded-xl py-3.5 px-5 flex-row items-center justify-center gap-3"
+            >
+              {/* ICON_SLOT: generics_scan_cta */}
+              <Image
+                source={GENERICS_PHONE_MINT}
+                style={{ width: 18, height: 18 }}
+                resizeMode="contain"
+                accessibilityLabel="Scan prescription icon"
+              />
+              <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
+                Scan a Prescription
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View className="gap-4">
+            {/* Total Estimated Savings Banner */}
+            <View className="bg-[#8EB69B]/25 border border-[#8EB69B] rounded-2xl p-4 flex-row items-center justify-between gap-4">
+              <View className="flex-1 gap-0.5">
+                <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/75">
+                  Total Estimated Savings
+                </Text>
+                <Text className="font-grotesk text-xs text-[#235347]/80">
+                  Across {savingsSummary.comparableCount} price-matched{' '}
+                  {savingsSummary.comparableCount === 1 ? 'medicine' : 'medicines'}
+                </Text>
+              </View>
+              <Text className="font-fraunces-bold text-2xl text-[#235347]">
+                {savingsSummary.comparableCount > 0
+                  ? formatInr(savingsSummary.totalSavingsInr)
+                  : '₹--'}
+              </Text>
+            </View>
+
+            {filteredMedicines.length === 0 ? (
+              <View className="border border-[#8EB69B] rounded-2xl p-5 bg-[#DAF1DE]">
+                <Text className="font-garamond text-base text-[#235347]/85 text-center">
+                  No scanned medicines match “{searchQuery.trim()}”.
+                </Text>
+              </View>
+            ) : (
+              <View className="gap-4">
+                <Text className="font-fraunces text-xl text-[#235347]">
+                  My Scanned Rx Matches
+                </Text>
+                {filteredMedicines.map((item) => {
+                  const generic = item.genericAlternative;
+                  const savingsLabel = formatSavingsPercent(
+                    generic?.savingsPercent,
+                    item.brandMrpInr,
+                    generic?.genericPriceInr
+                  );
+
+                  return (
+                    <Pressable
+                      key={item.id}
+                      onPress={() =>
+                        openMedicineDetail({ kind: 'scanned', medicine: item })
+                      }
+                      accessibilityRole="button"
+                      className="border border-[#8EB69B] bg-[#DAF1DE] rounded-2xl p-4 gap-3.5"
+                    >
+                      {/* Active Salt Header */}
+                      <View className="flex-row items-center justify-between gap-3 pb-3 border-b border-[#8EB69B]/60">
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
+                            Active Chemical Salt
+                          </Text>
+                          <Text className="font-grotesk-bold text-sm text-[#235347]">
+                            {item.genericSalt}
+                            {item.strengthMg ? ` • ${item.strengthMg}` : ''}
+                          </Text>
+                        </View>
+
+                        <View className="flex-row items-center gap-1.5 bg-[#8EB69B]/25 rounded-full px-2.5 py-1">
+                          {/* ICON_SLOT: verified_salt */}
+                          <IconSlot name="verified_salt" size="sm" />
+                          <Text className="font-grotesk-medium text-xs text-[#235347]">
+                            {generic?.compoundMatchVerified
+                              ? '100% Salt Match'
+                              : 'Match'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* 2-Column Split Row */}
+                      <View className="flex-row gap-3">
+                        {/* Left Column: Prescribed Brand */}
+                        <View className="flex-1 border border-[#8EB69B]/70 rounded-xl p-3 bg-[#DAF1DE] justify-between gap-2">
+                          <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
+                            Prescribed Brand
+                          </Text>
+                          <View className="gap-1">
+                            <Text className="font-grotesk-bold text-sm text-[#235347]">
+                              {item.brandName}
+                            </Text>
+                            <Text className="font-fraunces-bold text-lg text-[#235347]">
+                              {formatInr(item.brandMrpInr)}
+                            </Text>
+                          </View>
+                        </View>
+
+                        {/* Right Column: Generic Equivalent */}
+                        <View className="flex-1 bg-[#8EB69B]/20 border border-[#8EB69B] rounded-xl p-3 justify-between gap-2">
+                          <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/80">
+                            {generic?.isJanAushadhi
+                              ? 'Jan Aushadhi / Generic'
+                              : 'Generic Equivalent'}
+                          </Text>
+                          <View className="gap-1.5">
+                            <Text className="font-grotesk-bold text-sm text-[#235347]">
+                              {generic?.genericName ?? 'Awaiting generic lookup'}
+                            </Text>
+                            {generic?.pmbjpCode ? (
+                              <Text className="font-grotesk text-xs text-[#235347]/75">
+                                PMBJP Code: {generic.pmbjpCode}
+                              </Text>
+                            ) : null}
+                            <View className="flex-row items-center justify-between gap-1 flex-wrap">
+                              <Text className="font-fraunces-bold text-lg text-[#235347]">
+                                {formatInr(generic?.genericPriceInr)}
+                              </Text>
+                              <View className="bg-[#235347] rounded-full px-2 py-0.5">
+                                <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
+                                  {savingsLabel}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+                        </View>
+                      </View>
+
+                      <View className="flex-row items-center justify-between pt-2 border-t border-[#8EB69B]/50">
+                        <Text className="font-grotesk-bold text-xs text-[#235347]">
+                          Tap for Composition & Buy Links
+                        </Text>
+                        {/* ICON_SLOT: external_link */}
+                        <IconSlot name="external_link" size="sm" />
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+
+      {/* 25-Medicine PMBJP Jan Aushadhi Reference Catalog */}
+      {filterMode === 'all' ? (
+        <View className="gap-4 pt-2 border-t border-[#8EB69B]">
+          <View className="gap-1">
+            <Text className="font-fraunces text-xl text-[#235347]">
+              PMBJP Jan Aushadhi Reference Catalog
+            </Text>
+            <Text className="font-garamond text-sm leading-5 text-[#235347]/85">
+              25 real public-sector generic formulations with official active
+              salts, indicative Jan Aushadhi prices, and common branded
+              equivalents. Tap any card to inspect composition or find stores.
+            </Text>
+          </View>
+
+          {filteredCatalog.length === 0 ? (
+            <View className="border border-[#8EB69B] rounded-2xl p-5 bg-[#DAF1DE]">
+              <Text className="font-garamond text-base text-[#235347]/85 text-center">
+                No Jan Aushadhi reference medicines match “{searchQuery.trim()}”.
+              </Text>
+            </View>
+          ) : (
+            <View className="gap-3.5">
+              {filteredCatalog.map((entry) => {
+                const savingsLabel = formatSavingsPercent(
+                  null,
+                  entry.averageBrandPriceInr,
+                  entry.janAushadhiPriceInr
+                );
+                return (
+                  <Pressable
+                    key={entry.id}
+                    onPress={() =>
+                      openMedicineDetail({ kind: 'catalog', catalogItem: entry })
+                    }
+                    accessibilityRole="button"
+                    className="border border-[#8EB69B] bg-[#DAF1DE] rounded-2xl p-4 gap-3"
+                  >
+                    <View className="flex-row items-start justify-between gap-3 pb-2.5 border-b border-[#8EB69B]/60">
+                      <View className="flex-1 gap-0.5">
+                        <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
+                          {entry.category} • Code {entry.pmbjpCode}
+                        </Text>
+                        <Text className="font-grotesk-bold text-base text-[#235347]">
+                          {entry.genericName}
+                        </Text>
+                        <Text className="font-grotesk text-xs text-[#235347]/80">
+                          {entry.activeComposition}
+                        </Text>
+                      </View>
+                      <View className="bg-[#235347] rounded-full px-2.5 py-1">
+                        <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
+                          {savingsLabel}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View className="flex-row gap-3">
+                      <View className="flex-1 border border-[#8EB69B]/70 rounded-xl p-3 bg-[#DAF1DE] justify-between gap-1.5">
+                        <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
+                          Typical Brands
+                        </Text>
+                        <Text className="font-grotesk-bold text-xs text-[#235347]">
+                          {entry.commonBrandExamples}
+                        </Text>
+                        <Text className="font-fraunces-bold text-base text-[#235347]">
+                          {formatInr(entry.averageBrandPriceInr)}
+                        </Text>
+                      </View>
+
+                      <View className="flex-1 bg-[#8EB69B]/20 border border-[#8EB69B] rounded-xl p-3 justify-between gap-1.5">
+                        <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/80">
+                          Jan Aushadhi Rate
+                        </Text>
+                        <Text className="font-grotesk text-xs text-[#235347]/80">
+                          Pack: {entry.packSize}
+                        </Text>
+                        <Text className="font-fraunces-bold text-base text-[#235347]">
+                          {formatInr(entry.janAushadhiPriceInr)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text className="font-garamond text-sm leading-5 text-[#235347]/90">
+                      {entry.therapeuticUse}
+                    </Text>
+
+                    <View className="flex-row items-center justify-between pt-2 border-t border-[#8EB69B]/50">
+                      <Text className="font-grotesk-bold text-xs text-[#235347]">
+                        View Composition & Store Links
+                      </Text>
+                      {/* ICON_SLOT: external_link */}
+                      <IconSlot name="external_link" size="sm" />
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+};
