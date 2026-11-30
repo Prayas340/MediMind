@@ -134,6 +134,11 @@ export function formatFirebaseAuthError(error: unknown): string {
       return 'Network unavailable. Check your internet connection and retry.';
     case 'auth/popup-closed-by-user':
       return 'Google sign-in popup was closed before completing.';
+    case '10':
+    case 'DEVELOPER_ERROR':
+      return 'Google Sign-In configuration mismatch for this app signature. Please reinstall the latest MediMind APK or sign in with email and password.';
+    case 'PLAY_SERVICES_NOT_AVAILABLE':
+      return 'Google Play Services is unavailable or outdated on this device. Please update Google Play Services or use email sign-in.';
     default:
       return error instanceof Error
         ? error.message

@@ -16,7 +16,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.medimind.app",
+      "package": "com.prayas340.medimind",
       "adaptiveIcon": {
         "backgroundColor": "#DAF1DE",
         "foregroundImage": "./assets/logo.png"
