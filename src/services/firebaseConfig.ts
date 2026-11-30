@@ -6,6 +6,7 @@ import {
   Auth,
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   initializeAuth,
   onAuthStateChanged,
@@ -14,6 +15,7 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   Unsubscribe,
   User,
@@ -21,7 +23,20 @@ import {
 import { Firestore, getFirestore } from 'firebase/firestore';
 import { Platform } from 'react-native';
 
-const firebaseEnvConfig = {
+const REMOTE_FIREBASE_CLIENT_CONFIG_URL =
+  'https://medimind-7737d.web.app/firebase-client.json';
+
+interface FirebaseClientConfigPayload {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+  googleWebClientId?: string;
+}
+
+const firebaseEnvConfig: FirebaseClientConfigPayload = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY?.trim() || '',
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN?.trim() || '',
   projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID?.trim() || '',
@@ -31,26 +46,27 @@ const firebaseEnvConfig = {
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID?.trim() || '',
 };
 
-const googleWebClientId =
+let resolvedGoogleWebClientId =
   process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || '';
 
-export const isFirebaseConfigured = Boolean(
-  firebaseEnvConfig.apiKey &&
-    firebaseEnvConfig.authDomain &&
-    firebaseEnvConfig.projectId &&
-    firebaseEnvConfig.appId
-);
+function hasValidClientConfig(cfg: FirebaseClientConfigPayload): boolean {
+  return Boolean(cfg.apiKey && cfg.authDomain && cfg.projectId && cfg.appId);
+}
+
+export const isFirebaseConfigured = hasValidClientConfig(firebaseEnvConfig);
 
 export const isGoogleSignInConfigured = Boolean(
-  isFirebaseConfigured && (Platform.OS === 'web' || googleWebClientId)
+  isFirebaseConfigured && (Platform.OS === 'web' || resolvedGoogleWebClientId)
 );
 
 let firebaseApp: FirebaseApp | null = null;
 let firebaseAuth: Auth | null = null;
+let firebaseDb: Firestore | null = null;
 let googleConfigured = false;
+let initPromise: Promise<Auth | null> | null = null;
 
-function getOrInitAuth(): Auth | null {
-  if (!isFirebaseConfigured) {
+function initWithClientConfig(cfg: FirebaseClientConfigPayload): Auth | null {
+  if (!hasValidClientConfig(cfg)) {
     return null;
   }
 
@@ -58,10 +74,25 @@ function getOrInitAuth(): Auth | null {
     return firebaseAuth;
   }
 
-  firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseEnvConfig);
+  if (cfg.googleWebClientId && !resolvedGoogleWebClientId) {
+    resolvedGoogleWebClientId = cfg.googleWebClientId;
+  }
+
+  firebaseApp =
+    getApps().length > 0
+      ? getApp()
+      : initializeApp({
+          apiKey: cfg.apiKey,
+          authDomain: cfg.authDomain,
+          projectId: cfg.projectId,
+          storageBucket: cfg.storageBucket,
+          messagingSenderId: cfg.messagingSenderId,
+          appId: cfg.appId,
+        });
 
   if (Platform.OS === 'web') {
     firebaseAuth = getAuth(firebaseApp);
+    void getRedirectResult(firebaseAuth).catch(() => null);
   } else {
     try {
       const getRNPersistence = (
@@ -82,28 +113,76 @@ function getOrInitAuth(): Auth | null {
     }
   }
 
+  firebaseDb = getFirestore(firebaseApp);
+  auth = firebaseAuth;
+  db = firebaseDb;
   return firebaseAuth;
 }
 
-export const auth: Auth | null = getOrInitAuth();
-export const db: Firestore | null = firebaseApp ? getFirestore(firebaseApp) : null;
+export let auth: Auth | null = null;
+export let db: Firestore | null = null;
+
+if (hasValidClientConfig(firebaseEnvConfig)) {
+  initWithClientConfig(firebaseEnvConfig);
+}
+
+export function getFirestoreDb(): Firestore | null {
+  return firebaseDb;
+}
+
+export async function ensureFirebaseInitialized(): Promise<Auth | null> {
+  if (firebaseAuth) {
+    return firebaseAuth;
+  }
+
+  if (hasValidClientConfig(firebaseEnvConfig)) {
+    return initWithClientConfig(firebaseEnvConfig);
+  }
+
+  if (!initPromise) {
+    initPromise = (async () => {
+      try {
+        const response = await fetch(REMOTE_FIREBASE_CLIENT_CONFIG_URL);
+        if (!response.ok) {
+          return null;
+        }
+        const remoteConfig =
+          (await response.json()) as Partial<FirebaseClientConfigPayload>;
+        const candidate: FirebaseClientConfigPayload = {
+          apiKey: remoteConfig.apiKey?.trim() || '',
+          authDomain: remoteConfig.authDomain?.trim() || '',
+          projectId: remoteConfig.projectId?.trim() || '',
+          storageBucket: remoteConfig.storageBucket?.trim() || '',
+          messagingSenderId: remoteConfig.messagingSenderId?.trim() || '',
+          appId: remoteConfig.appId?.trim() || '',
+          googleWebClientId: remoteConfig.googleWebClientId?.trim() || '',
+        };
+        return initWithClientConfig(candidate);
+      } catch {
+        return null;
+      }
+    })();
+  }
+
+  return initPromise;
+}
 
 export function ensureGoogleSignInConfigured(): void {
-  if (Platform.OS === 'web' || googleConfigured || !googleWebClientId) {
+  if (Platform.OS === 'web' || googleConfigured || !resolvedGoogleWebClientId) {
     return;
   }
   GoogleSignin.configure({
-    webClientId: googleWebClientId,
+    webClientId: resolvedGoogleWebClientId,
     offlineAccess: false,
   });
   googleConfigured = true;
 }
 
-function assertAuthInstance(): Auth {
-  const instance = getOrInitAuth();
+async function assertAuthInstanceAsync(): Promise<Auth> {
+  const instance = await ensureFirebaseInitialized();
   if (!instance) {
     throw new Error(
-      'Authentication service is unavailable for this build. Ensure Firebase client configuration is provided.'
+      'Unable to connect to authentication service right now. Please check your internet connection and retry.'
     );
   }
   return instance;
@@ -134,6 +213,8 @@ export function formatFirebaseAuthError(error: unknown): string {
       return 'Network unavailable. Check your internet connection and retry.';
     case 'auth/popup-closed-by-user':
       return 'Google sign-in popup was closed before completing.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is awaiting authorization for Google Sign-In. You can sign in immediately with email and password.';
     case '10':
     case 'DEVELOPER_ERROR':
       return 'Google Sign-In configuration mismatch for this app signature. Please reinstall the latest MediMind APK or sign in with email and password.';
@@ -149,19 +230,35 @@ export function formatFirebaseAuthError(error: unknown): string {
 export function subscribeToAuthState(
   callback: (user: User | null) => void
 ): Unsubscribe {
-  const instance = getOrInitAuth();
-  if (!instance) {
-    callback(null);
-    return () => {};
+  if (firebaseAuth) {
+    return onAuthStateChanged(firebaseAuth, callback);
   }
-  return onAuthStateChanged(instance, callback);
+
+  let cancelled = false;
+  let unsubscribeInner: Unsubscribe = () => {};
+
+  void ensureFirebaseInitialized().then((instance) => {
+    if (cancelled) {
+      return;
+    }
+    if (!instance) {
+      callback(null);
+      return;
+    }
+    unsubscribeInner = onAuthStateChanged(instance, callback);
+  });
+
+  return () => {
+    cancelled = true;
+    unsubscribeInner();
+  };
 }
 
 export async function signInWithEmail(
   email: string,
   password: string
 ): Promise<User> {
-  const instance = assertAuthInstance();
+  const instance = await assertAuthInstanceAsync();
   const credential = await signInWithEmailAndPassword(
     instance,
     email.trim(),
@@ -174,7 +271,7 @@ export async function createAccountWithEmail(
   email: string,
   password: string
 ): Promise<User> {
-  const instance = assertAuthInstance();
+  const instance = await assertAuthInstanceAsync();
   const credential = await createUserWithEmailAndPassword(
     instance,
     email.trim(),
@@ -184,20 +281,36 @@ export async function createAccountWithEmail(
 }
 
 export async function sendPasswordReset(email: string): Promise<void> {
-  const instance = assertAuthInstance();
+  const instance = await assertAuthInstanceAsync();
   await sendPasswordResetEmail(instance, email.trim());
 }
 
 export async function signInWithGoogle(): Promise<User | null> {
-  const instance = assertAuthInstance();
+  const instance = await assertAuthInstanceAsync();
 
   if (Platform.OS === 'web') {
     const provider = new GoogleAuthProvider();
-    const result = await signInWithPopup(instance, provider);
-    return result.user;
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      const result = await signInWithPopup(instance, provider);
+      return result.user;
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code: unknown }).code)
+          : '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        await signInWithRedirect(instance, provider);
+        return null;
+      }
+      throw error;
+    }
   }
 
-  if (!googleWebClientId) {
+  if (!resolvedGoogleWebClientId) {
     throw new Error(
       'Google Sign-In is not configured for this application build.'
     );
@@ -225,7 +338,7 @@ export async function signInWithGoogle(): Promise<User | null> {
 }
 
 export async function signOutMediMind(): Promise<void> {
-  if (Platform.OS !== 'web' && googleWebClientId) {
+  if (Platform.OS !== 'web' && resolvedGoogleWebClientId) {
     try {
       ensureGoogleSignInConfigured();
       if (GoogleSignin.hasPreviousSignIn()) {
@@ -236,7 +349,7 @@ export async function signOutMediMind(): Promise<void> {
     }
   }
 
-  const instance = getOrInitAuth();
+  const instance = await ensureFirebaseInitialized();
   if (instance) {
     await signOut(instance);
   }

@@ -10,7 +10,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { Prescription, TimetableSlot } from '../types/medical';
-import { db } from './firebaseConfig';
+import { getFirestoreDb } from './firebaseConfig';
 import { getLocalDateKey } from './storage';
 
 /**
@@ -34,7 +34,7 @@ function sanitizeForFirestore<T>(value: T): T {
 }
 
 export function isFirestoreAvailable(): boolean {
-  return db !== null;
+  return getFirestoreDb() !== null;
 }
 
 /**
@@ -45,11 +45,12 @@ export function subscribeUserPrescriptions(
   onUpdate: (prescriptions: Prescription[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (!db) {
+  const firestore = getFirestoreDb();
+  if (!firestore) {
     return () => {};
   }
 
-  const prescriptionsRef = collection(db, 'users', uid, 'prescriptions');
+  const prescriptionsRef = collection(firestore, 'users', uid, 'prescriptions');
   const q = query(prescriptionsRef, orderBy('scanDate', 'desc'));
 
   return onSnapshot(
@@ -72,11 +73,12 @@ export function subscribeUserTimetable(
   onUpdate: (slots: TimetableSlot[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (!db) {
+  const firestore = getFirestoreDb();
+  if (!firestore) {
     return () => {};
   }
 
-  const timetableRef = collection(db, 'users', uid, 'timetable');
+  const timetableRef = collection(firestore, 'users', uid, 'timetable');
 
   return onSnapshot(
     timetableRef,
@@ -109,16 +111,17 @@ export async function savePrescriptionAndTimetableToFirestore(
   prescription: Prescription,
   timetableSlots: TimetableSlot[]
 ): Promise<void> {
-  if (!db) {
+  const firestore = getFirestoreDb();
+  if (!firestore) {
     return;
   }
 
-  const batch = writeBatch(db);
-  const rxDoc = doc(db, 'users', uid, 'prescriptions', prescription.id);
+  const batch = writeBatch(firestore);
+  const rxDoc = doc(firestore, 'users', uid, 'prescriptions', prescription.id);
   batch.set(rxDoc, sanitizeForFirestore(prescription));
 
   for (const slot of timetableSlots) {
-    const slotDoc = doc(db, 'users', uid, 'timetable', slot.id);
+    const slotDoc = doc(firestore, 'users', uid, 'timetable', slot.id);
     batch.set(slotDoc, sanitizeForFirestore(slot));
   }
 
@@ -142,11 +145,12 @@ export async function updateTimetableSlotInFirestore(
     >
   >
 ): Promise<void> {
-  if (!db) {
+  const firestore = getFirestoreDb();
+  if (!firestore) {
     return;
   }
 
-  const slotDoc = doc(db, 'users', uid, 'timetable', slotId);
+  const slotDoc = doc(firestore, 'users', uid, 'timetable', slotId);
   await updateDoc(slotDoc, sanitizeForFirestore(updates));
 }
 
@@ -154,17 +158,18 @@ export async function updateTimetableSlotInFirestore(
  * Deletes all documents inside users/{uid}/prescriptions and users/{uid}/timetable.
  */
 export async function clearUserFirestoreData(uid: string): Promise<void> {
-  if (!db) {
+  const firestore = getFirestoreDb();
+  if (!firestore) {
     return;
   }
 
-  const batch = writeBatch(db);
-  const rxSnap = await getDocs(collection(db, 'users', uid, 'prescriptions'));
+  const batch = writeBatch(firestore);
+  const rxSnap = await getDocs(collection(firestore, 'users', uid, 'prescriptions'));
   for (const docSnap of rxSnap.docs) {
     batch.delete(docSnap.ref);
   }
 
-  const slotSnap = await getDocs(collection(db, 'users', uid, 'timetable'));
+  const slotSnap = await getDocs(collection(firestore, 'users', uid, 'timetable'));
   for (const docSnap of slotSnap.docs) {
     batch.delete(docSnap.ref);
   }
