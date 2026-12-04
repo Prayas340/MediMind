@@ -165,6 +165,7 @@ export interface NearbyMedicalShop {
   isJanAushadhi: boolean;
   directionsUrl: string;
   mapsUrl: string;
+  source?: 'gemini' | 'gps';
 }
 
 export type NearbyShopsStatus =

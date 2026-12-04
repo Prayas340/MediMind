@@ -1,5 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
+import { useMediMind } from '../context/MediMindContext';
+import { TRANSLATIONS } from '../i18n/translations';
 import { SafetyWarning } from '../types/medical';
 import { IconSlot } from './IconSlot';
 
@@ -14,6 +16,9 @@ interface SafetyAlertBannerProps {
 export const SafetyAlertBanner: React.FC<SafetyAlertBannerProps> = ({
   warnings,
 }) => {
+  const { voiceLanguage } = useMediMind();
+  const t = TRANSLATIONS[voiceLanguage];
+
   if (warnings.length === 0) {
     return null;
   }
@@ -25,11 +30,13 @@ export const SafetyAlertBanner: React.FC<SafetyAlertBannerProps> = ({
         <IconSlot name="safety_warning_alert" size="md" inverted />
         <View className="flex-1">
           <Text className="font-grotesk-bold text-xs uppercase tracking-widest text-[#DAF1DE]/80">
-            Safety & Interaction Notice
+            {t.safetyNoticeTitle}
           </Text>
           <Text className="font-fraunces-bold text-base text-[#DAF1DE] mt-0.5">
             {warnings.length}{' '}
-            {warnings.length === 1 ? 'Clinical Alert' : 'Clinical Alerts'}
+            {warnings.length === 1
+              ? t.clinicalAlertSingular
+              : t.clinicalAlertPlural}
           </Text>
         </View>
       </View>

@@ -1,12 +1,26 @@
 import { TIME_OF_DAY_ORDER } from '../theme/colors';
-import { MedicineItem, TimeOfDay, TimetableSlot } from '../types/medical';
+import {
+  MedicineItem,
+  TimeOfDay,
+  TimetableSlot,
+  VoiceLanguage,
+} from '../types/medical';
+
+const LOCALE_MAP: Record<VoiceLanguage, string> = {
+  en: 'en-IN',
+  bn: 'bn-IN',
+  hi: 'hi-IN',
+};
 
 /**
- * Formats the device date for the Today screen editorial header.
+ * Formats the device date for the Today screen editorial header in the selected app language.
  */
-export function formatHeaderDate(date: Date): string {
+export function formatHeaderDate(
+  date: Date,
+  language: VoiceLanguage = 'en'
+): string {
   try {
-    return date.toLocaleDateString('en-IN', {
+    return date.toLocaleDateString(LOCALE_MAP[language], {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -20,14 +34,17 @@ export function formatHeaderDate(date: Date): string {
 /**
  * Formats a persisted ISO timestamp into a concise clinical record date.
  */
-export function formatRecordDate(isoDate: string): string {
+export function formatRecordDate(
+  isoDate: string,
+  language: VoiceLanguage = 'en'
+): string {
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) {
     return isoDate;
   }
 
   try {
-    return parsed.toLocaleDateString('en-IN', {
+    return parsed.toLocaleDateString(LOCALE_MAP[language], {
       day: '2-digit',
       month: 'short',
       year: 'numeric',

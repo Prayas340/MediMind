@@ -37,13 +37,21 @@ import {
   savePrescriptionAndTimetableToFirestore,
   subscribeUserPrescriptions,
   subscribeUserTimetable,
+  updatePrescriptionMedicinesInFirestore,
   updateTimetableSlotInFirestore,
 } from '../services/firestoreService';
-import { decodePrescriptionWithGemini } from '../services/geminiService';
+import {
+  decodePrescriptionWithGemini,
+  lookupJanAushadhiMedicineWithGemini,
+} from '../services/geminiService';
 import {
   findNearestMedicalShops,
   requestUserCoordinates,
 } from '../services/locationPharmacyService';
+import {
+  startContinuousAlarmBuzz,
+  stopContinuousAlarmBuzz,
+} from '../services/alarmAudioService';
 import {
   cancelAllMediMindNotifications,
   cancelAllSlotNotifications,
@@ -52,6 +60,7 @@ import {
   isSlotCourseExpired,
   NOTIFICATION_ACTION_MARK_TAKEN,
   NOTIFICATION_ACTION_SNOOZE_10_MIN,
+  presentActiveDoseNotification,
   registerForegroundNotificationHandler,
   scheduleDoseSlotAlarms,
   scheduleFollowUpRebuzz,
@@ -114,7 +123,15 @@ export interface MediMindContextValue {
   nearbyShops: NearbyMedicalShop[];
   nearbyShopsStatus: NearbyShopsStatus;
   nearbyShopsError: string | null;
+  nearbyShopsUsedGemini: boolean;
   handleFindNearbyMedicalShops: () => Promise<void>;
+
+  // Gemini medicine URL verification & live dose alarm state
+  verifyingMedicineId: string | null;
+  handleVerifyJanAushadhiWithGemini: (medicineId: string) => Promise<void>;
+  activeAlarm: { isTest: boolean; slots: TimetableSlot[] } | null;
+  dismissActiveAlarm: () => void;
+  markActiveAlarmTaken: () => Promise<void>;
 
   // Required async action handlers
   handlePrescriptionScan: (
@@ -192,12 +209,22 @@ export const MediMindProvider: React.FC<{
   const [nearbyShopsStatus, setNearbyShopsStatus] =
     useState<NearbyShopsStatus>('idle');
   const [nearbyShopsError, setNearbyShopsError] = useState<string | null>(null);
+  const [nearbyShopsUsedGemini, setNearbyShopsUsedGemini] =
+    useState<boolean>(false);
+  const [verifyingMedicineId, setVerifyingMedicineId] = useState<string | null>(
+    null
+  );
+  const [activeAlarm, setActiveAlarm] = useState<{
+    isTest: boolean;
+    slots: TimetableSlot[];
+  } | null>(null);
 
   const slotsRef = useRef<TimetableSlot[]>([]);
   const prescriptionsRef = useRef<Prescription[]>([]);
   const medicinesRef = useRef<MedicineItem[]>([]);
   const warningsRef = useRef<SafetyWarning[]>([]);
   const committedPrescriptionIdsRef = useRef<Set<string>>(new Set());
+  const triggeredMinuteKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     slotsRef.current = timetableSlots;
@@ -454,8 +481,17 @@ export const MediMindProvider: React.FC<{
           | { slotId?: unknown; isFollowUp?: unknown }
           | undefined;
         const slotId = typeof data?.slotId === 'string' ? data.slotId : null;
-        if (slotId && slotId !== 'test_alarm_buzz' && !data?.isFollowUp) {
-          void scheduleRebuzzForSlot(slotId);
+        if (slotId && slotId !== 'test_alarm_buzz') {
+          const matchedSlot = slotsRef.current.find(
+            (item) => item.id === slotId && !item.isCompleted
+          );
+          if (matchedSlot) {
+            startContinuousAlarmBuzz();
+            setActiveAlarm({ isTest: false, slots: [matchedSlot] });
+          }
+          if (!data?.isFollowUp) {
+            void scheduleRebuzzForSlot(slotId);
+          }
         }
       }
     );
@@ -474,6 +510,49 @@ export const MediMindProvider: React.FC<{
       responseSub.remove();
     };
   }, [markSlotCompletedFromAction, scheduleRebuzzForSlot]);
+
+  // Real-time medication intake clock watcher: triggers audible chime, continuous vibration,
+  // active overlay, and system notification the exact minute any scheduled dose is due.
+  useEffect(() => {
+    const checkDueMedicationSlots = () => {
+      const now = new Date();
+      const currentHour = now.getHours();
+      const currentMinute = now.getMinutes();
+      const dayKey = getLocalDateKey(now);
+
+      const dueNow = slotsRef.current.filter((slot) => {
+        if (slot.isCompleted || isSlotCourseExpired(slot, now)) {
+          return false;
+        }
+        if (slot.hour !== currentHour || slot.minute !== currentMinute) {
+          return false;
+        }
+        const triggerKey = `${dayKey}_${slot.id}_${currentHour}_${currentMinute}`;
+        return !triggeredMinuteKeysRef.current.has(triggerKey);
+      });
+
+      if (dueNow.length === 0) {
+        return;
+      }
+
+      for (const slot of dueNow) {
+        triggeredMinuteKeysRef.current.add(
+          `${dayKey}_${slot.id}_${currentHour}_${currentMinute}`
+        );
+        void presentActiveDoseNotification(slot);
+      }
+
+      startContinuousAlarmBuzz();
+      setActiveAlarm({ isTest: false, slots: dueNow });
+    };
+
+    checkDueMedicationSlots();
+    const intervalId = setInterval(checkDueMedicationSlots, 10000);
+    return () => {
+      clearInterval(intervalId);
+      stopContinuousAlarmBuzz();
+    };
+  }, []);
 
   const commitDecodedResult = useCallback(
     async (decoded: DecodedPrescriptionResult) => {
@@ -826,19 +905,33 @@ export const MediMindProvider: React.FC<{
     }
   }, [timetableSlots]);
 
-  const handleTestAlarmBuzz = useCallback(async () => {
-    if (Platform.OS === 'web') {
-      setAlarmFeedback(
-        'Android buzzing alarms require an Android device or Expo dev build.'
-      );
-      return;
-    }
+  const dismissActiveAlarm = useCallback(() => {
+    stopContinuousAlarmBuzz();
+    setActiveAlarm(null);
+  }, []);
 
-    const scheduled = await triggerTestAlarmBuzz();
+  const markActiveAlarmTaken = useCallback(async () => {
+    stopContinuousAlarmBuzz();
+    const dueSlots = activeAlarm?.slots ?? [];
+    setActiveAlarm(null);
+    for (const slot of dueSlots) {
+      await markSlotCompletedFromAction(slot.id);
+    }
+  }, [activeAlarm, markSlotCompletedFromAction]);
+
+  const handleTestAlarmBuzz = useCallback(async () => {
+    startContinuousAlarmBuzz();
+    setActiveAlarm({ isTest: true, slots: [] });
+
+    const notified = await triggerTestAlarmBuzz();
     setAlarmFeedback(
-      scheduled
-        ? 'Test alarm buzz scheduled for 2 seconds on channel medimind-dose-alarms.'
-        : 'Enable notification permissions on your Android device to test alarm buzz.'
+      Platform.OS === 'web'
+        ? notified
+          ? 'Real alarm buzz, chime & browser notification active now.'
+          : 'Real alarm chime & vibration test active now.'
+        : notified
+          ? 'Buzzing alarm, haptic vibration & channel medimind-dose-alarms notification active.'
+          : 'Vibration buzz active on screen. Enable device notifications for background lockscreen alerts.'
     );
   }, []);
 
@@ -860,6 +953,8 @@ export const MediMindProvider: React.FC<{
   );
 
   const handleClearAllData = useCallback(async () => {
+    stopContinuousAlarmBuzz();
+    setActiveAlarm(null);
     await Speech.stop();
     await cancelAllMediMindNotifications();
     await clearMediMindState(userId);
@@ -884,6 +979,8 @@ export const MediMindProvider: React.FC<{
   }, [userId]);
 
   const handleSignOut = useCallback(async () => {
+    stopContinuousAlarmBuzz();
+    setActiveAlarm(null);
     await Speech.stop();
     await signOutMediMind();
   }, []);
@@ -902,6 +999,115 @@ export const MediMindProvider: React.FC<{
     setScanError(null);
     setScanStatusMessage(null);
   }, []);
+
+  const handleVerifyJanAushadhiWithGemini = useCallback(
+    async (medicineId: string) => {
+      const targetMed = medicinesRef.current.find((m) => m.id === medicineId);
+      if (!targetMed) {
+        return;
+      }
+
+      setVerifyingMedicineId(medicineId);
+      try {
+        const lookup = await lookupJanAushadhiMedicineWithGemini(
+          {
+            brandName: targetMed.brandName,
+            genericSalt: targetMed.genericSalt,
+            strengthMg: targetMed.strengthMg,
+            genericName: targetMed.genericAlternative?.genericName ?? null,
+            pmbjpCode: targetMed.genericAlternative?.pmbjpCode ?? null,
+          },
+          geminiApiKey
+        );
+
+        const nextMedicines = medicinesRef.current.map((med) => {
+          if (med.id !== medicineId) {
+            return med;
+          }
+          const existingAlt = med.genericAlternative;
+          const nextPrice =
+            existingAlt?.genericPriceInr ?? lookup.genericPriceInr ?? null;
+          const nextSavings =
+            existingAlt?.savingsPercent ??
+            (med.brandMrpInr && nextPrice !== null && med.brandMrpInr > 0
+              ? Math.max(
+                  0,
+                  Math.round(
+                    ((med.brandMrpInr - nextPrice) / med.brandMrpInr) * 100
+                  )
+                )
+              : null);
+
+          return {
+            ...med,
+            genericAlternative: {
+              id: existingAlt?.id ?? `gen_verified_${med.id}`,
+              medicineId: med.id,
+              genericName:
+                existingAlt?.genericName ??
+                lookup.genericName ??
+                `${med.genericSalt} Generic`,
+              pmbjpCode: lookup.pmbjpCode ?? existingAlt?.pmbjpCode ?? null,
+              activeSalt: existingAlt?.activeSalt ?? med.genericSalt,
+              strengthMg: existingAlt?.strengthMg ?? med.strengthMg,
+              manufacturer:
+                existingAlt?.manufacturer ?? 'PMBJP Jan Aushadhi Kendra',
+              packSize: existingAlt?.packSize,
+              genericPriceInr: nextPrice,
+              savingsPercent: nextSavings,
+              isJanAushadhi:
+                existingAlt?.isJanAushadhi ?? Boolean(lookup.pmbjpCode),
+              compoundMatchVerified: existingAlt?.compoundMatchVerified ?? true,
+              usageNote: existingAlt?.usageNote,
+              officialUrl: lookup.officialUrl,
+            },
+          };
+        });
+
+        let updatedRx: Prescription | null = null;
+        const nextPrescriptions = prescriptionsRef.current.map((rx) => {
+          if (rx.id !== targetMed.prescriptionId) {
+            return rx;
+          }
+          updatedRx = {
+            ...rx,
+            medicines: rx.medicines.map((rxMed) =>
+              rxMed.id === medicineId
+                ? nextMedicines.find((m) => m.id === medicineId) ?? rxMed
+                : rxMed
+            ),
+          };
+          return updatedRx;
+        });
+
+        setMedicines(nextMedicines);
+        setPrescriptions(nextPrescriptions);
+        setSelectedMedicineTarget((current) => {
+          if (current?.kind === 'scanned' && current.medicine.id === medicineId) {
+            const refreshed = nextMedicines.find((m) => m.id === medicineId);
+            return refreshed ? { kind: 'scanned', medicine: refreshed } : current;
+          }
+          return current;
+        });
+
+        await persistSnapshot({
+          medicines: nextMedicines,
+          prescriptions: nextPrescriptions,
+        });
+
+        if (updatedRx) {
+          try {
+            await updatePrescriptionMedicinesInFirestore(userId, updatedRx);
+          } catch {
+            // Local update saved cleanly.
+          }
+        }
+      } finally {
+        setVerifyingMedicineId(null);
+      }
+    },
+    [geminiApiKey, persistSnapshot, userId]
+  );
 
   const handleFindNearbyMedicalShops = useCallback(async () => {
     setNearbyShopsStatus('locating');
@@ -925,10 +1131,15 @@ export const MediMindProvider: React.FC<{
     try {
       const result = await findNearestMedicalShops(
         coords.latitude,
-        coords.longitude
+        coords.longitude,
+        {
+          medicineNames: medicinesRef.current.map((m) => m.brandName),
+          apiKeyOverride: geminiApiKey,
+        }
       );
       setUserLocalityLabel(result.localityLabel);
       setNearbyShops(result.shops);
+      setNearbyShopsUsedGemini(result.usedGemini);
       setNearbyShopsStatus('ready');
       if (result.shops.length === 0) {
         setNearbyShopsError(
@@ -941,7 +1152,7 @@ export const MediMindProvider: React.FC<{
         'Location captured, but nearby medical shop lookup timed out. Use the GPS Maps link below.'
       );
     }
-  }, []);
+  }, [geminiApiKey]);
 
   const value = useMemo<MediMindContextValue>(
     () => ({
@@ -980,7 +1191,13 @@ export const MediMindProvider: React.FC<{
       nearbyShops,
       nearbyShopsStatus,
       nearbyShopsError,
+      nearbyShopsUsedGemini,
       handleFindNearbyMedicalShops,
+      verifyingMedicineId,
+      handleVerifyJanAushadhiWithGemini,
+      activeAlarm,
+      dismissActiveAlarm,
+      markActiveAlarmTaken,
       handlePrescriptionScan,
       handleCommitDecodedPrescription,
       handleToggleDose,
@@ -1021,7 +1238,13 @@ export const MediMindProvider: React.FC<{
       nearbyShops,
       nearbyShopsStatus,
       nearbyShopsError,
+      nearbyShopsUsedGemini,
       handleFindNearbyMedicalShops,
+      verifyingMedicineId,
+      handleVerifyJanAushadhiWithGemini,
+      activeAlarm,
+      dismissActiveAlarm,
+      markActiveAlarmTaken,
       handlePrescriptionScan,
       handleCommitDecodedPrescription,
       handleToggleDose,

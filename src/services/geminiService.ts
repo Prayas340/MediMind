@@ -375,10 +375,21 @@ function extractJsonText(rawText: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+const GEMINI_FALLBACK_MODELS = [
+  PRIMARY_GEMINI_MODEL,
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.8-flash',
+];
+
+function getCandidateModels(): string[] {
+  return Array.from(new Set(GEMINI_FALLBACK_MODELS));
+}
+
 function resolveApiKey(apiKeyOverride?: string): string {
   const key =
-    process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim() ||
     apiKeyOverride?.trim() ||
+    process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim() ||
     '';
 
   if (!key) {
@@ -387,6 +398,48 @@ function resolveApiKey(apiKeyOverride?: string): string {
     );
   }
   return key;
+}
+
+async function runGeminiJsonAttempts(
+  ai: GoogleGenAI,
+  parts: Array<
+    | { inlineData: { mimeType: string; data: string } }
+    | { text: string }
+  >,
+  schema: Schema,
+  attempts: Array<{ model: string; useSearch: boolean }>,
+  timeoutMs: number
+) {
+  let lastError: unknown = null;
+
+  for (const attempt of attempts) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await ai.models.generateContent({
+        model: attempt.model,
+        contents: [
+          {
+            role: 'user',
+            parts,
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: schema,
+          ...(attempt.useSearch ? { tools: [{ googleSearch: {} }] } : {}),
+          temperature: 0.1,
+          abortSignal: controller.signal,
+        },
+      });
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  throw lastError;
 }
 
 async function generatePrescriptionJsonWithFallback(
@@ -403,54 +456,27 @@ async function generatePrescriptionJsonWithFallback(
     { text: PRESCRIPTION_DECODER_PROMPT },
   ];
 
-  const candidateModels = Array.from(
-    new Set([
-      PRIMARY_GEMINI_MODEL,
-      'gemini-3.5-flash-lite',
-      'gemini-3.5-flash',
-      'gemini-3.8-flash',
-    ])
-  );
-
+  const candidateModels = getCandidateModels();
   const attempts: Array<{ model: string; useSearch: boolean }> = [
     ...candidateModels.map((model) => ({ model, useSearch: false })),
     { model: candidateModels[0], useSearch: true },
   ];
 
-  let lastError: unknown = null;
-
-  for (const attempt of attempts) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 18000);
-    try {
-      return await ai.models.generateContent({
-        model: attempt.model,
-        contents: [
-          {
-            role: 'user',
-            parts: baseParts,
-          },
-        ],
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: PRESCRIPTION_RESPONSE_SCHEMA,
-          ...(attempt.useSearch ? { tools: [{ googleSearch: {} }] } : {}),
-          temperature: 0.1,
-          abortSignal: controller.signal,
-        },
-      });
-    } catch (error) {
-      lastError = error;
-    } finally {
-      clearTimeout(timeoutId);
-    }
+  try {
+    return await runGeminiJsonAttempts(
+      ai,
+      baseParts,
+      PRESCRIPTION_RESPONSE_SCHEMA,
+      attempts,
+      18000
+    );
+  } catch (error) {
+    throw error instanceof Error
+      ? new Error(
+          'Unable to process prescription right now. Check your connection and capture a clear photo to retry.'
+        )
+      : new Error('Unable to process prescription right now. Please retry.');
   }
-
-  throw lastError instanceof Error
-    ? new Error(
-        'Unable to process prescription right now. Check your connection and capture a clear photo to retry.'
-      )
-    : new Error('Unable to process prescription right now. Please retry.');
 }
 
 /**
@@ -725,4 +751,268 @@ export async function decodePrescriptionWithGemini(
     safetyWarnings,
     groundingSources,
   };
+}
+
+export interface GeminiJanAushadhiLookupInput {
+  brandName: string;
+  genericSalt: string;
+  strengthMg?: string;
+  genericName?: string | null;
+  pmbjpCode?: string | null;
+}
+
+export interface GeminiJanAushadhiLookupResult {
+  officialUrl: string;
+  pmbjpCode: string | null;
+  genericName: string | null;
+  genericPriceInr: number | null;
+  usedGemini: boolean;
+}
+
+const JAN_AUSHADHI_LOOKUP_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    officialUrl: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Official janaushadhi.gov.in URL or verified PMBJP medicine reference link.',
+    },
+    pmbjpCode: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Official PMBJP drug code number if known.',
+    },
+    genericName: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Official Jan Aushadhi / IP generic formulation title.',
+    },
+    genericPriceInr: {
+      type: Type.NUMBER,
+      nullable: true,
+      description: 'Official PMBJP MRP price in INR if verified.',
+    },
+  },
+  required: ['officialUrl', 'pmbjpCode', 'genericName', 'genericPriceInr'],
+};
+
+/**
+ * Queries Gemini API (with Google Search grounding) for a specific medicine's official
+ * PMBJP Jan Aushadhi website link, drug code, and generic formulation price,
+ * cleanly falling back to the structured official PMBJP catalog URL when unavailable.
+ */
+export async function lookupJanAushadhiMedicineWithGemini(
+  input: GeminiJanAushadhiLookupInput,
+  apiKeyOverride?: string
+): Promise<GeminiJanAushadhiLookupResult> {
+  const activeSalt = input.strengthMg
+    ? `${input.genericSalt} ${input.strengthMg}`.trim()
+    : input.genericSalt;
+  const fallbackUrl = buildJanAushadhiMedicineUrl({
+    pmbjpCode: input.pmbjpCode,
+    genericName: input.genericName || input.brandName,
+    activeSalt,
+  });
+
+  try {
+    const apiKey = resolveApiKey(apiKeyOverride);
+    const ai = new GoogleGenAI({ apiKey });
+    const attempts = getCandidateModels().map((model) => ({
+      model,
+      useSearch: true,
+    }));
+
+    const response = await runGeminiJsonAttempts(
+      ai,
+      [
+        {
+          text: `Find the exact Pradhan Mantri Bhartiya Janaushadhi Pariyojana (PMBJP / janaushadhi.gov.in) medicine record for:
+Brand: ${input.brandName}
+Active chemical salt: ${activeSalt}
+Known generic equivalent: ${input.genericName ?? 'unknown'}
+Known PMBJP code: ${input.pmbjpCode ?? 'unknown'}
+
+Return:
+1. officialUrl: exact HTTPS URL on janaushadhi.gov.in for this medicine's PMBJP listing or official product portfolio (never invent fake 404 slugs).
+2. pmbjpCode: exact PMBJP drug code if found, else null.
+3. genericName: exact PMBJP / IP generic name matching identical chemical salt parity.
+4. genericPriceInr: official Jan Aushadhi MRP in INR if verified, else null.`,
+        },
+      ],
+      JAN_AUSHADHI_LOOKUP_SCHEMA,
+      attempts,
+      8500
+    );
+
+    const parsed = JSON.parse(extractJsonText(response.text || '{}')) as {
+      officialUrl?: string | null;
+      pmbjpCode?: string | null;
+      genericName?: string | null;
+      genericPriceInr?: number | null;
+    };
+
+    const chunks =
+      response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+    const groundedJanUrl = chunks
+      .map((chunk) => chunk.web?.uri)
+      .find(
+        (uri): uri is string =>
+          typeof uri === 'string' &&
+          /^https:\/\/([a-z0-9-]+\.)?janaushadhi\.gov\.in/i.test(uri)
+      );
+
+    const resolvedCode = parsed.pmbjpCode?.trim() || input.pmbjpCode || null;
+    const resolvedName =
+      parsed.genericName?.trim() || input.genericName || input.brandName;
+    const rawCandidate = parsed.officialUrl?.trim() || groundedJanUrl || '';
+    const isSafeJanUrl = /^https:\/\/([a-z0-9-]+\.)?janaushadhi\.gov\.in\/product-portfolio/i.test(
+      rawCandidate
+    );
+
+    const officialUrl = isSafeJanUrl
+      ? rawCandidate
+      : buildJanAushadhiMedicineUrl({
+          pmbjpCode: resolvedCode,
+          genericName: resolvedName,
+          activeSalt,
+        });
+
+    return {
+      officialUrl,
+      pmbjpCode: resolvedCode,
+      genericName: resolvedName,
+      genericPriceInr:
+        typeof parsed.genericPriceInr === 'number' && parsed.genericPriceInr >= 0
+          ? parsed.genericPriceInr
+          : null,
+      usedGemini: true,
+    };
+  } catch {
+    return {
+      officialUrl: fallbackUrl,
+      pmbjpCode: input.pmbjpCode ?? null,
+      genericName: input.genericName ?? null,
+      genericPriceInr: null,
+      usedGemini: false,
+    };
+  }
+}
+
+export interface GeminiNearbyShopCandidate {
+  name: string;
+  address: string;
+  isJanAushadhi: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  estimatedDistanceKm: number | null;
+}
+
+const NEARBY_SHOPS_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    shops: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          name: { type: Type.STRING },
+          address: { type: Type.STRING },
+          isJanAushadhi: { type: Type.BOOLEAN },
+          latitude: { type: Type.NUMBER, nullable: true },
+          longitude: { type: Type.NUMBER, nullable: true },
+          estimatedDistanceKm: { type: Type.NUMBER, nullable: true },
+        },
+        required: ['name', 'address', 'isJanAushadhi'],
+      },
+    },
+  },
+  required: ['shops'],
+};
+
+/**
+ * Uses Gemini API with Google Search grounding to find real nearby medical shops,
+ * pharmacies, and PMBJP Jan Aushadhi Kendras near the user's GPS coordinates.
+ */
+export async function findNearestMedicalShopsWithGemini(
+  params: {
+    latitude: number;
+    longitude: number;
+    localityLabel?: string | null;
+    medicineNames?: string[];
+  },
+  apiKeyOverride?: string
+): Promise<GeminiNearbyShopCandidate[]> {
+  try {
+    const apiKey = resolveApiKey(apiKeyOverride);
+    const ai = new GoogleGenAI({ apiKey });
+    const attempts = getCandidateModels().map((model) => ({
+      model,
+      useSearch: true,
+    }));
+
+    const areaHint = params.localityLabel
+      ? `Area name: ${params.localityLabel}`
+      : 'Area name: near these exact coordinates';
+    const medHint =
+      params.medicineNames && params.medicineNames.length > 0
+        ? `User needs medicines such as: ${params.medicineNames.slice(0, 4).join(', ')}.`
+        : '';
+
+    const response = await runGeminiJsonAttempts(
+      ai,
+      [
+        {
+          text: `Find up to 5 closest real pharmacies, medical shops, and Pradhan Mantri Bhartiya Jan Aushadhi Kendras near user GPS location:
+Latitude: ${params.latitude}
+Longitude: ${params.longitude}
+${areaHint}
+${medHint}
+
+Only list genuine physical medical shops/chemists/Jan Aushadhi Kendras near this location sorted closest-first. Provide shop name, street address/area, isJanAushadhi boolean, coordinates if verified, and estimatedDistanceKm.`,
+        },
+      ],
+      NEARBY_SHOPS_SCHEMA,
+      attempts,
+      8500
+    );
+
+    const parsed = JSON.parse(extractJsonText(response.text || '{}')) as {
+      shops?: Array<{
+        name?: string;
+        address?: string;
+        isJanAushadhi?: boolean;
+        latitude?: number | null;
+        longitude?: number | null;
+        estimatedDistanceKm?: number | null;
+      }>;
+    };
+
+    if (!Array.isArray(parsed.shops)) {
+      return [];
+    }
+
+    return parsed.shops
+      .filter((s) => Boolean(s?.name?.trim()) && Boolean(s?.address?.trim()))
+      .map((s) => ({
+        name: s.name!.trim(),
+        address: s.address!.trim(),
+        isJanAushadhi: Boolean(s.isJanAushadhi),
+        latitude:
+          typeof s.latitude === 'number' && Number.isFinite(s.latitude)
+            ? s.latitude
+            : null,
+        longitude:
+          typeof s.longitude === 'number' && Number.isFinite(s.longitude)
+            ? s.longitude
+            : null,
+        estimatedDistanceKm:
+          typeof s.estimatedDistanceKm === 'number' &&
+          Number.isFinite(s.estimatedDistanceKm) &&
+          s.estimatedDistanceKm >= 0
+            ? s.estimatedDistanceKm
+            : null,
+      }));
+  } catch {
+    return [];
+  }
 }

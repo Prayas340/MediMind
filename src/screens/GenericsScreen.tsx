@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -12,6 +13,7 @@ import { NearbyShopsCard } from '../components/NearbyShopsCard';
 import { RemoveMedicineButton } from '../components/RemoveMedicineButton';
 import { useMediMind } from '../context/MediMindContext';
 import { JAN_AUSHADHI_CATALOG } from '../data/janAushadhiCatalog';
+import { TRANSLATIONS } from '../i18n/translations';
 import { MEDIMIND_COLORS } from '../theme/colors';
 import {
   calculateEstimatedSavings,
@@ -31,10 +33,14 @@ type GenericsFilterMode = 'all' | 'scanned';
 export const GenericsScreen: React.FC = () => {
   const {
     medicines,
+    voiceLanguage,
+    verifyingMedicineId,
     setActiveTab,
     openMedicineDetail,
     handleRemoveMedicine,
+    handleVerifyJanAushadhiWithGemini,
   } = useMediMind();
+  const t = TRANSLATIONS[voiceLanguage];
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterMode, setFilterMode] = useState<GenericsFilterMode>('all');
   const [linkFeedback, setLinkFeedback] = useState<string | null>(null);
@@ -98,10 +104,10 @@ export const GenericsScreen: React.FC = () => {
       <View className="gap-4 pb-4 border-b border-[#8EB69B]">
         <View className="gap-1">
           <Text className="font-fraunces-bold text-3xl text-[#235347]">
-            Generic Alternatives
+            {t.genericAlternativesTitle}
           </Text>
           <Text className="font-grotesk text-xs text-[#235347]/75">
-            Exact active-salt parity across prescribed brands & PMBJP reference rates
+            {t.genericAlternativesSub}
           </Text>
         </View>
 
@@ -111,7 +117,7 @@ export const GenericsScreen: React.FC = () => {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search by salt, brand, or condition..."
+            placeholder={t.searchPlaceholder}
             placeholderTextColor={`${MEDIMIND_COLORS.pine}80`}
             className="flex-1 font-grotesk text-sm text-[#235347] p-0"
             autoCapitalize="none"
@@ -124,7 +130,7 @@ export const GenericsScreen: React.FC = () => {
               className="px-2 py-0.5 rounded-md bg-[#8EB69B]/30"
             >
               <Text className="font-grotesk-medium text-xs text-[#235347]">
-                Clear
+                {t.clear}
               </Text>
             </Pressable>
           ) : null}
@@ -135,11 +141,11 @@ export const GenericsScreen: React.FC = () => {
             [
               {
                 key: 'all',
-                label: 'All 25 Jan Aushadhi Examples',
+                label: t.allExamplesToggle,
               },
               {
                 key: 'scanned',
-                label: 'My Scanned Rx Matches',
+                label: t.scannedMatchesToggle,
               },
             ] as const
           ).map((option) => {
@@ -168,7 +174,7 @@ export const GenericsScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* Nearest Medical Shop & Jan Aushadhi GPS Locator */}
+      {/* Nearest Medical Shop & Jan Aushadhi Gemini+GPS Locator */}
       <NearbyShopsCard />
 
       {linkFeedback ? (
@@ -190,13 +196,12 @@ export const GenericsScreen: React.FC = () => {
                 accessibilityLabel="Phone prescription comparison icon"
               />
               <Text className="font-fraunces text-xl text-[#235347] flex-1">
-                Salt-Matched Cost Saver
+                {t.saltMatchedSaverTitle}
               </Text>
             </View>
 
             <Text className="font-garamond text-base leading-6 text-[#235347]/85">
-              Scan a prescription to automatically compare expensive brand
-              prices against identical-salt generic equivalents.
+              {t.saltMatchedSaverBody}
             </Text>
 
             <Pressable
@@ -212,7 +217,7 @@ export const GenericsScreen: React.FC = () => {
                 accessibilityLabel="Scan prescription icon"
               />
               <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
-                Scan a Prescription
+                {t.scanPrescription}
               </Text>
             </Pressable>
           </View>
@@ -222,11 +227,10 @@ export const GenericsScreen: React.FC = () => {
             <View className="bg-[#8EB69B]/25 border border-[#8EB69B] rounded-2xl p-4 flex-row items-center justify-between gap-4">
               <View className="flex-1 gap-0.5">
                 <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/75">
-                  Total Estimated Savings
+                  {t.totalEstimatedSavings}
                 </Text>
                 <Text className="font-grotesk text-xs text-[#235347]/80">
-                  Across {savingsSummary.comparableCount} price-matched{' '}
-                  {savingsSummary.comparableCount === 1 ? 'medicine' : 'medicines'}
+                  {savingsSummary.comparableCount} {t.acrossComparableMeds}
                 </Text>
               </View>
               <Text className="font-fraunces-bold text-2xl text-[#235347]">
@@ -239,13 +243,13 @@ export const GenericsScreen: React.FC = () => {
             {filteredMedicines.length === 0 ? (
               <View className="border border-[#8EB69B] rounded-2xl p-5 bg-[#DAF1DE]">
                 <Text className="font-garamond text-base text-[#235347]/85 text-center">
-                  No scanned medicines match “{searchQuery.trim()}”.
+                  “{searchQuery.trim()}”
                 </Text>
               </View>
             ) : (
               <View className="gap-4">
                 <Text className="font-fraunces text-xl text-[#235347]">
-                  My Scanned Rx Matches
+                  {t.myScannedRxMatches}
                 </Text>
                 {filteredMedicines.map((item) => {
                   const generic = item.genericAlternative;
@@ -262,6 +266,7 @@ export const GenericsScreen: React.FC = () => {
                       : item.genericSalt,
                     officialUrl: generic?.officialUrl ?? null,
                   });
+                  const isVerifying = verifyingMedicineId === item.id;
 
                   return (
                     <View
@@ -272,7 +277,7 @@ export const GenericsScreen: React.FC = () => {
                       <View className="flex-row items-center justify-between gap-3 pb-3 border-b border-[#8EB69B]/60">
                         <View className="flex-1 gap-0.5">
                           <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
-                            Active Chemical Salt
+                            {t.activeChemicalSalt}
                           </Text>
                           <Text className="font-grotesk-bold text-sm text-[#235347]">
                             {item.genericSalt}
@@ -285,8 +290,8 @@ export const GenericsScreen: React.FC = () => {
                           <IconSlot name="verified_salt" size="sm" />
                           <Text className="font-grotesk-medium text-xs text-[#235347]">
                             {generic?.compoundMatchVerified
-                              ? '100% Salt Match'
-                              : 'Match'}
+                              ? t.saltMatch100
+                              : t.matchLabel}
                           </Text>
                         </View>
                       </View>
@@ -296,7 +301,7 @@ export const GenericsScreen: React.FC = () => {
                         {/* Left Column: Prescribed Brand */}
                         <View className="flex-1 border border-[#8EB69B]/70 rounded-xl p-3 bg-[#DAF1DE] justify-between gap-2">
                           <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
-                            Prescribed Brand
+                            {t.prescribedBrand}
                           </Text>
                           <View className="gap-1">
                             <Text className="font-grotesk-bold text-sm text-[#235347]">
@@ -312,12 +317,12 @@ export const GenericsScreen: React.FC = () => {
                         <View className="flex-1 bg-[#8EB69B]/20 border border-[#8EB69B] rounded-xl p-3 justify-between gap-2">
                           <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/80">
                             {generic?.isJanAushadhi
-                              ? 'Jan Aushadhi / Generic'
-                              : 'Generic Equivalent'}
+                              ? t.janAushadhiGenericCol
+                              : t.genericEquivalentCol}
                           </Text>
                           <View className="gap-1.5">
                             <Text className="font-grotesk-bold text-sm text-[#235347]">
-                              {generic?.genericName ?? 'Awaiting generic lookup'}
+                              {generic?.genericName ?? '—'}
                             </Text>
                             {generic?.pmbjpCode ? (
                               <Text className="font-grotesk text-xs text-[#235347]/75">
@@ -338,30 +343,56 @@ export const GenericsScreen: React.FC = () => {
                         </View>
                       </View>
 
-                      <Pressable
-                        onPress={() =>
-                          void handleOpenExternalLink(janAushadhiUrl)
-                        }
-                        accessibilityRole="link"
-                        className="border border-[#235347] rounded-xl px-3 py-2 bg-[#8EB69B]/20 flex-row items-center justify-between gap-2"
-                      >
-                        <View className="flex-1 gap-0.5">
+                      {/* Attached Jan Aushadhi Official URL + Gemini Verification */}
+                      <View className="gap-2">
+                        <Pressable
+                          onPress={() =>
+                            void handleOpenExternalLink(janAushadhiUrl)
+                          }
+                          accessibilityRole="link"
+                          className="border border-[#235347] rounded-xl px-3 py-2 bg-[#8EB69B]/20 flex-row items-center justify-between gap-2"
+                        >
+                          <View className="flex-1 gap-0.5">
+                            <Text className="font-grotesk-bold text-xs text-[#235347]">
+                              {t.janAushadhiWebsiteLink}
+                              {generic?.pmbjpCode
+                                ? ` • Code ${generic.pmbjpCode}`
+                                : ''}
+                            </Text>
+                            <Text
+                              numberOfLines={1}
+                              className="font-grotesk text-xs text-[#235347]/75"
+                            >
+                              {janAushadhiUrl}
+                            </Text>
+                          </View>
+                          {/* ICON_SLOT: external_link */}
+                          <IconSlot name="external_link" size="sm" />
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() =>
+                            void handleVerifyJanAushadhiWithGemini(item.id)
+                          }
+                          disabled={isVerifying}
+                          accessibilityRole="button"
+                          className="border border-[#8EB69B] rounded-xl px-3 py-1.5 bg-[#DAF1DE] flex-row items-center justify-center gap-2"
+                        >
+                          {isVerifying ? (
+                            <ActivityIndicator
+                              size="small"
+                              color={MEDIMIND_COLORS.pine}
+                            />
+                          ) : (
+                            <IconSlot name="verified_salt" size="sm" />
+                          )}
                           <Text className="font-grotesk-bold text-xs text-[#235347]">
-                            Jan Aushadhi Website Link
-                            {generic?.pmbjpCode
-                              ? ` • PMBJP Code ${generic.pmbjpCode}`
-                              : ''}
+                            {isVerifying
+                              ? t.verifyingWithGemini
+                              : t.verifyWithGemini}
                           </Text>
-                          <Text
-                            numberOfLines={1}
-                            className="font-grotesk text-xs text-[#235347]/75"
-                          >
-                            {janAushadhiUrl}
-                          </Text>
-                        </View>
-                        {/* ICON_SLOT: external_link */}
-                        <IconSlot name="external_link" size="sm" />
-                      </Pressable>
+                        </Pressable>
+                      </View>
 
                       <View className="flex-row items-center justify-between gap-2 pt-2 border-t border-[#8EB69B]/50">
                         <Pressable
@@ -375,7 +406,7 @@ export const GenericsScreen: React.FC = () => {
                           className="flex-1 flex-row items-center gap-2 py-1"
                         >
                           <Text className="font-grotesk-bold text-xs text-[#235347]">
-                            View Composition & Nearby Shops
+                            {t.viewCompAndShops}
                           </Text>
                           {/* ICON_SLOT: external_link */}
                           <IconSlot name="external_link" size="sm" />
@@ -400,19 +431,17 @@ export const GenericsScreen: React.FC = () => {
         <View className="gap-4 pt-2 border-t border-[#8EB69B]">
           <View className="gap-1">
             <Text className="font-fraunces text-xl text-[#235347]">
-              PMBJP Jan Aushadhi Reference Catalog
+              {t.pmbjpCatalogTitle}
             </Text>
             <Text className="font-garamond text-sm leading-5 text-[#235347]/85">
-              25 real public-sector generic formulations with official active
-              salts, indicative Jan Aushadhi prices, and common branded
-              equivalents. Tap any card to inspect composition or find stores.
+              {t.pmbjpCatalogSub}
             </Text>
           </View>
 
           {filteredCatalog.length === 0 ? (
             <View className="border border-[#8EB69B] rounded-2xl p-5 bg-[#DAF1DE]">
               <Text className="font-garamond text-base text-[#235347]/85 text-center">
-                No Jan Aushadhi reference medicines match “{searchQuery.trim()}”.
+                “{searchQuery.trim()}”
               </Text>
             </View>
           ) : (
@@ -456,7 +485,7 @@ export const GenericsScreen: React.FC = () => {
                     <View className="flex-row gap-3">
                       <View className="flex-1 border border-[#8EB69B]/70 rounded-xl p-3 bg-[#DAF1DE] justify-between gap-1.5">
                         <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
-                          Typical Brands
+                          {t.typicalBrands}
                         </Text>
                         <Text className="font-grotesk-bold text-xs text-[#235347]">
                           {entry.commonBrandExamples}
@@ -468,7 +497,7 @@ export const GenericsScreen: React.FC = () => {
 
                       <View className="flex-1 bg-[#8EB69B]/20 border border-[#8EB69B] rounded-xl p-3 justify-between gap-1.5">
                         <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/80">
-                          Jan Aushadhi Rate
+                          {t.janAushadhiRate}
                         </Text>
                         <Text className="font-grotesk text-xs text-[#235347]/80">
                           Pack: {entry.packSize}
@@ -490,7 +519,7 @@ export const GenericsScreen: React.FC = () => {
                     >
                       <View className="flex-1 gap-0.5">
                         <Text className="font-grotesk-bold text-xs text-[#235347]">
-                          Jan Aushadhi Website Link • Code {entry.pmbjpCode}
+                          {t.janAushadhiWebsiteLink} • Code {entry.pmbjpCode}
                         </Text>
                         <Text
                           numberOfLines={1}
@@ -511,7 +540,7 @@ export const GenericsScreen: React.FC = () => {
                       className="flex-row items-center justify-between pt-2 border-t border-[#8EB69B]/50"
                     >
                       <Text className="font-grotesk-bold text-xs text-[#235347]">
-                        View Composition & Nearby Shops
+                        {t.viewCompAndShops}
                       </Text>
                       {/* ICON_SLOT: external_link */}
                       <IconSlot name="external_link" size="sm" />

@@ -14,6 +14,11 @@ import { IconSlot } from '../components/IconSlot';
 import { SafetyAlertBanner } from '../components/SafetyAlertBanner';
 import { useMediMind } from '../context/MediMindContext';
 import {
+  TRANSLATIONS,
+  translateMealTiming,
+  translateTimeOfDay,
+} from '../i18n/translations';
+import {
   captureAndOptimizePrescription,
   pickAndOptimizePrescription,
 } from '../services/cameraService';
@@ -32,12 +37,14 @@ export const ScanScreen: React.FC = () => {
     scanError,
     decodedDraft,
     safetyWarnings,
+    voiceLanguage,
     handlePrescriptionScan,
     handleCommitDecodedPrescription,
     clearTransientScanState,
     openMedicineDetail,
     setActiveTab,
   } = useMediMind();
+  const t = TRANSLATIONS[voiceLanguage];
 
   const [permission, requestPermission] = useCameraPermissions();
   const [isCameraReady, setIsCameraReady] = useState<boolean>(false);
@@ -131,10 +138,10 @@ export const ScanScreen: React.FC = () => {
       {/* Header */}
       <View className="gap-1 pb-4 border-b border-[#8EB69B]">
         <Text className="font-fraunces-bold text-3xl text-[#235347]">
-          Decode Prescription
+          {t.decodePrescription}
         </Text>
         <Text className="font-grotesk text-sm text-[#235347]/80">
-          Capture clear photo of handwritten Rx
+          {t.captureClearPhotoSub}
         </Text>
       </View>
 
@@ -154,7 +161,7 @@ export const ScanScreen: React.FC = () => {
                 className="absolute top-3 right-3 bg-[#235347] rounded-xl px-3 py-1.5"
               >
                 <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
-                  Retake
+                  {t.retake}
                 </Text>
               </Pressable>
             </View>
@@ -198,11 +205,10 @@ export const ScanScreen: React.FC = () => {
               </View>
               <View className="gap-1 items-center">
                 <Text className="font-fraunces text-lg text-[#235347] text-center">
-                  Camera Preview Ready
+                  {t.cameraPreviewReady}
                 </Text>
                 <Text className="font-garamond text-sm text-center leading-5 text-[#235347]/85">
-                  Grant camera permission to scan handwritten prescriptions live,
-                  or upload an existing prescription photo below.
+                  {t.cameraPermissionBody}
                 </Text>
               </View>
               <Pressable
@@ -211,7 +217,7 @@ export const ScanScreen: React.FC = () => {
                 className="border border-[#235347] rounded-xl px-4 py-2 bg-[#DAF1DE]"
               >
                 <Text className="font-grotesk-bold text-xs text-[#235347]">
-                  Enable Camera
+                  {t.enableCamera}
                 </Text>
               </Pressable>
             </View>
@@ -234,7 +240,7 @@ export const ScanScreen: React.FC = () => {
               accessibilityLabel="Capture photo icon"
             />
             <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
-              {capturedImageUri ? 'Capture Another Photo' : 'Capture Photo'}
+              {capturedImageUri ? t.captureAnotherPhoto : t.capturePhoto}
             </Text>
           </Pressable>
 
@@ -252,7 +258,7 @@ export const ScanScreen: React.FC = () => {
               accessibilityLabel="Upload from gallery icon"
             />
             <Text className="font-grotesk-bold text-sm text-[#235347]">
-              Upload from Gallery
+              {t.uploadFromGallery}
             </Text>
           </Pressable>
         </View>
@@ -264,7 +270,7 @@ export const ScanScreen: React.FC = () => {
           {/* ICON_SLOT: scan_processing */}
           <IconSlot name="scan_processing" size="md" />
           <Text className="font-garamond text-base text-[#235347] flex-1">
-            Analyzing handwriting & active salts...
+            {t.analyzingRx}
           </Text>
         </View>
       ) : null}
@@ -289,10 +295,10 @@ export const ScanScreen: React.FC = () => {
           >
             {(pickerError || scanError) &&
             /invalid/i.test(pickerError || scanError || '')
-              ? 'Invalid Prescription'
+              ? t.invalidPrescriptionTitle
               : pickerError || scanError
-                ? 'Scan Status'
-                : 'Added to Routine'}
+                ? t.scanStatusTitle
+                : t.addedToRoutineTitle}
           </Text>
           <Text
             className={`font-garamond text-sm leading-5 ${
@@ -315,10 +321,10 @@ export const ScanScreen: React.FC = () => {
         <View className="gap-4">
           <View className="flex-row items-baseline justify-between">
             <Text className="font-fraunces text-xl text-[#235347]">
-              Decoded Medicines
+              {t.decodedMedicinesTitle}
             </Text>
             <Text className="font-grotesk-medium text-xs text-[#235347]/75">
-              {decodedMedicines.length} items extracted
+              {decodedMedicines.length} {t.itemsExtracted}
             </Text>
           </View>
 
@@ -352,13 +358,13 @@ export const ScanScreen: React.FC = () => {
 
                   <View className="flex-row flex-wrap items-center gap-3">
                     <Text className="font-grotesk-medium text-xs text-[#235347]/75">
-                      Duration:{' '}
+                      {t.durationLabel}:{' '}
                       {item.durationDays !== null
-                        ? `${item.durationDays} days`
-                        : 'As directed'}
+                        ? `${item.durationDays} ${t.days}`
+                        : t.asDirected}
                     </Text>
                     <Text className="font-grotesk-medium text-xs text-[#235347]/75">
-                      • {item.mealTiming}
+                      • {translateMealTiming(item.mealTiming, voiceLanguage)}
                     </Text>
                   </View>
 
@@ -370,7 +376,8 @@ export const ScanScreen: React.FC = () => {
                           className="border border-[#8EB69B] rounded-lg px-2 py-0.5 bg-[#8EB69B]/15"
                         >
                           <Text className="font-grotesk-medium text-xs text-[#235347]">
-                            {slot.timeOfDay} {slot.scheduledTime}
+                            {translateTimeOfDay(slot.timeOfDay, voiceLanguage)}{' '}
+                            {slot.scheduledTime}
                           </Text>
                         </View>
                       ))}
@@ -387,8 +394,8 @@ export const ScanScreen: React.FC = () => {
                         <View className="flex-1 gap-0.5">
                           <Text className="font-grotesk-bold text-xs text-[#235347]">
                             {item.genericAlternative.isJanAushadhi
-                              ? 'Jan Aushadhi Match'
-                              : 'Generic Salt Match'}
+                              ? t.janAushadhiMatch
+                              : t.genericSaltMatch}
                             {item.genericAlternative.pmbjpCode
                               ? ` • Code ${item.genericAlternative.pmbjpCode}`
                               : ''}
@@ -408,7 +415,8 @@ export const ScanScreen: React.FC = () => {
                         </View>
                       </View>
                       <Text className="font-grotesk-medium text-xs text-[#235347]/80">
-                        Brand: {formatInr(item.brandMrpInr)} • Generic:{' '}
+                        {t.brandLabel}: {formatInr(item.brandMrpInr)} •{' '}
+                        {t.genericLabel}:{' '}
                         {formatInr(item.genericAlternative.genericPriceInr)}
                       </Text>
                     </View>
@@ -422,7 +430,7 @@ export const ScanScreen: React.FC = () => {
                     className="border border-[#235347] rounded-xl py-2.5 px-3 flex-row items-center justify-between bg-[#DAF1DE]"
                   >
                     <Text className="font-grotesk-bold text-xs text-[#235347]">
-                      View Composition & Buy Links
+                      {t.viewCompAndShops}
                     </Text>
                     {/* ICON_SLOT: external_link */}
                     <IconSlot name="external_link" size="sm" />
@@ -441,7 +449,7 @@ export const ScanScreen: React.FC = () => {
               {/* ICON_SLOT: commit_timetable */}
               <IconSlot name="commit_timetable" size="sm" inverted />
               <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
-                Open Today’s Timetable
+                {t.openTodaysTimetable}
               </Text>
             </Pressable>
 
@@ -453,7 +461,7 @@ export const ScanScreen: React.FC = () => {
               {/* ICON_SLOT: verified_salt */}
               <IconSlot name="verified_salt" size="sm" />
               <Text className="font-grotesk-bold text-sm text-[#235347]">
-                Compare Cheap Generic Alternatives
+                {t.compareGenericsBtn}
               </Text>
             </Pressable>
           </View>

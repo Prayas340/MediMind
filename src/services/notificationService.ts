@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { MEDIMIND_COLORS } from '../theme/colors';
 import { TimetableSlot } from '../types/medical';
+import { presentWebAlarmNotification } from './alarmAudioService';
 
 export const MEDIMIND_ALARM_CHANNEL_ID = 'medimind-dose-alarms';
 export const MEDIMIND_ACTION_CATEGORY_ID = 'medimind_dose_actions';
@@ -74,6 +75,15 @@ export async function ensureNotificationSetup(): Promise<boolean> {
       bypassDnd: true,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
     });
+
+    try {
+      const exactAlarm = await Notifications.getExactAlarmPermissionsAsync();
+      if (!exactAlarm.granted && exactAlarm.canAskAgain) {
+        await Notifications.requestExactAlarmPermissionsAsync();
+      }
+    } catch {
+      // Exact alarm permission API not available on older Android builds or fallback devices.
+    }
   }
 
   await Notifications.setNotificationCategoryAsync(MEDIMIND_ACTION_CATEGORY_ID, [
@@ -299,12 +309,57 @@ export async function cancelAllMediMindNotifications(): Promise<void> {
 }
 
 /**
- * Triggers an immediate 2-second test dose alarm buzz on the medimind-dose-alarms channel
- * so users can verify vibration, DND override, and MARK_TAKEN / SNOOZE_10_MIN action buttons.
+ * Presents an immediate high-priority notification when a scheduled dose time
+ * arrives while the app is open, pairing with audio chime & haptic vibration.
+ */
+export async function presentActiveDoseNotification(
+  slot: TimetableSlot
+): Promise<void> {
+  const title = `Time for ${slot.medicineName}`;
+  const body = `${slot.scheduledTime} • ${slot.dosagePattern} • ${slot.mealTiming}`;
+
+  if (Platform.OS === 'web') {
+    await presentWebAlarmNotification(title, body);
+    return;
+  }
+
+  const granted = await ensureNotificationSetup();
+  if (!granted) {
+    return;
+  }
+
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        sound: 'default',
+        vibrate: BUZZ_VIBRATION_PATTERN,
+        priority: Notifications.AndroidNotificationPriority.MAX,
+        color: MEDIMIND_COLORS.pine,
+        categoryIdentifier: MEDIMIND_ACTION_CATEGORY_ID,
+        data: {
+          slotId: slot.id,
+          isFollowUp: false,
+        },
+      },
+      trigger: null,
+    });
+  } catch {
+    // Ignore foreground notification scheduling failures cleanly.
+  }
+}
+
+/**
+ * Triggers an immediate test dose alarm notification on both Web and Mobile
+ * alongside real haptic vibration & audio chime so users can verify the exact intake alarm.
  */
 export async function triggerTestAlarmBuzz(): Promise<boolean> {
   if (Platform.OS === 'web') {
-    return false;
+    return presentWebAlarmNotification(
+      'MediMind Test Dose Alarm',
+      'Medicine intake buzz alarm & chime test is active.'
+    );
   }
 
   const granted = await ensureNotificationSetup();
@@ -326,12 +381,7 @@ export async function triggerTestAlarmBuzz(): Promise<boolean> {
         isFollowUp: true,
       },
     },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      channelId: MEDIMIND_ALARM_CHANNEL_ID,
-      seconds: 2,
-      repeats: false,
-    },
+    trigger: null,
   });
 
   return true;

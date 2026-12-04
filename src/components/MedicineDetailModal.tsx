@@ -1,6 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useMediMind } from '../context/MediMindContext';
+import { TRANSLATIONS } from '../i18n/translations';
+import { MEDIMIND_COLORS } from '../theme/colors';
 import { MedicineModalTarget } from '../types/medical';
 import { formatInr, formatSavingsPercent } from '../utils/formatting';
 import {
@@ -28,15 +37,22 @@ interface PharmacyLinkItem {
 
 /**
  * Tactile Swiss-minimalist bottom-sheet modal displaying exact chemical composition,
- * bioequivalence, brand vs. Jan Aushadhi price savings, and direct store purchase links.
+ * bioequivalence, brand vs. Jan Aushadhi price savings, attached Jan Aushadhi links,
+ * and Gemini + GPS nearest medical shop directions.
  */
 export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
   target,
   onClose,
   onRemoveMedicine,
 }) => {
-  const { userCoordinates } = useMediMind();
+  const {
+    voiceLanguage,
+    userCoordinates,
+    verifyingMedicineId,
+    handleVerifyJanAushadhiWithGemini,
+  } = useMediMind();
   const [linkError, setLinkError] = useState<string | null>(null);
+  const t = TRANSLATIONS[voiceLanguage];
 
   const normalized = useMemo(() => {
     if (!target) {
@@ -53,7 +69,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
 
       return {
         title: item.genericName,
-        subtitle: `Common Brands: ${item.commonBrandExamples}`,
+        subtitle: `${t.typicalBrands}: ${item.commonBrandExamples}`,
         activeComposition: item.activeComposition,
         pmbjpCode: item.pmbjpCode,
         packSize: item.packSize,
@@ -90,27 +106,25 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
 
     return {
       title: med.brandName,
-      subtitle: alt?.genericName
-        ? `Matched Equivalent: ${alt.genericName}`
-        : 'Prescribed Medication',
+      subtitle: alt?.genericName ?? med.genericSalt,
       activeComposition,
       pmbjpCode: alt?.pmbjpCode ?? null,
       packSize: alt?.packSize ?? null,
       category: alt?.isJanAushadhi
-        ? 'PMBJP Jan Aushadhi Match'
-        : 'Scanned Prescription Item',
+        ? t.janAushadhiMatch
+        : t.genericSaltMatch,
       therapeuticUse: med.plainLanguagePurpose,
       usageNote:
         alt?.usageNote ??
-        `Take ${med.dosagePattern} (${med.mealTiming})${
-          med.durationDays ? ` for ${med.durationDays} days` : ''
+        `${med.dosagePattern} (${med.mealTiming})${
+          med.durationDays ? ` • ${med.durationDays} ${t.days}` : ''
         }.`,
       dosageSummary: `${med.dosagePattern} • ${med.mealTiming}${
-        med.durationDays ? ` • ${med.durationDays} days` : ''
+        med.durationDays ? ` • ${med.durationDays} ${t.days}` : ''
       }`,
       brandName: med.brandName,
       brandPrice: med.brandMrpInr,
-      genericName: alt?.genericName ?? 'No matched generic recorded yet',
+      genericName: alt?.genericName ?? '—',
       genericPrice: alt?.genericPriceInr ?? null,
       savingsLabel,
       compoundVerified: alt?.compoundMatchVerified ?? false,
@@ -122,7 +136,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
         officialUrl: alt?.officialUrl ?? null,
       }),
     };
-  }, [target]);
+  }, [target, t]);
 
   const pharmacyLinks = useMemo<PharmacyLinkItem[]>(() => {
     if (!normalized) {
@@ -133,41 +147,40 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
       {
         id: 'pmbjp_medicine_link',
         label: normalized.pmbjpCode
-          ? `Jan Aushadhi Website — PMBJP Code ${normalized.pmbjpCode}`
-          : 'Jan Aushadhi Official Medicine Portal Link',
+          ? `${t.janAushadhiWebsiteLink} — Code ${normalized.pmbjpCode}`
+          : t.janAushadhiWebsiteLink,
         subtitle: normalized.janAushadhiUrl,
         url: normalized.janAushadhiUrl,
       },
       {
         id: 'pmbjp_kendra_locator',
-        label: 'Official PMBJP Kendra Locator',
+        label: t.locateOfficialPmbjpPortal,
         subtitle: PMBJP_LOCATE_KENDRA_URL,
         url: PMBJP_LOCATE_KENDRA_URL,
       },
       {
         id: 'maps_kendra',
-        label: userCoordinates
-          ? 'Find Nearest Jan Aushadhi Kendra (Your GPS)'
-          : 'Find Nearest Jan Aushadhi Kendra (Maps)',
-        subtitle: userCoordinates
-          ? 'Opens Google Maps pinned to your detected location'
-          : 'Locate nearby PMBJP government generic stores',
+        label: t.janAushadhiStoresMaps,
+        subtitle: buildMapsPharmacySearchUrl(
+          'Jan Aushadhi Kendra',
+          userCoordinates
+        ),
         url: buildMapsPharmacySearchUrl('Jan Aushadhi Kendra', userCoordinates),
       },
       {
         id: 'apollo_buy',
-        label: 'Buy Salt on Apollo Pharmacy',
-        subtitle: `Search ${normalized.activeComposition}`,
+        label: t.buyApollo,
+        subtitle: normalized.activeComposition,
         url: `https://www.apollopharmacy.in/search-medicines/${encodedSalt}`,
       },
       {
         id: 'tata_1mg_buy',
-        label: 'Buy Salt on Tata 1mg',
-        subtitle: `Search ${normalized.activeComposition}`,
+        label: t.buyTata1mg,
+        subtitle: normalized.activeComposition,
         url: `https://www.1mg.com/search/all?name=${encodedSalt}`,
       },
     ];
-  }, [normalized, userCoordinates]);
+  }, [normalized, t, userCoordinates]);
 
   const handleOpenStoreLink = async (url: string) => {
     setLinkError(null);
@@ -176,6 +189,9 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
       setLinkError(err);
     }
   };
+
+  const scannedId = target?.kind === 'scanned' ? target.medicine.id : null;
+  const isVerifying = scannedId !== null && verifyingMedicineId === scannedId;
 
   return (
     <Modal
@@ -208,7 +224,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                     onClose();
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel="Close medicine detail sheet"
+                  accessibilityLabel={t.close}
                   className="p-2 border border-[#8EB69B] rounded-xl bg-[#DAF1DE]"
                 >
                   {/* ICON_SLOT: modal_close */}
@@ -224,15 +240,15 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                 <View className="border border-[#8EB69B] rounded-2xl p-4 bg-[#DAF1DE] gap-3">
                   <View className="flex-row items-center justify-between gap-2 flex-wrap">
                     <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
-                      Exact Chemical Composition
+                      {t.exactCompositionTitle}
                     </Text>
                     <View className="flex-row items-center gap-1.5 bg-[#8EB69B]/30 rounded-full px-2.5 py-1">
                       {/* ICON_SLOT: verified_salt */}
                       <IconSlot name="verified_salt" size="sm" />
                       <Text className="font-grotesk-bold text-xs text-[#235347]">
                         {normalized.compoundVerified
-                          ? '100% Identical Active Salt — WHO-GMP Certified'
-                          : 'Salt Composition'}
+                          ? t.verifiedSaltBadge
+                          : t.saltCompositionBadge}
                       </Text>
                     </View>
                   </View>
@@ -241,7 +257,9 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                     {normalized.activeComposition}
                   </Text>
 
-                  {(normalized.pmbjpCode || normalized.packSize || normalized.dosageSummary) ? (
+                  {(normalized.pmbjpCode ||
+                    normalized.packSize ||
+                    normalized.dosageSummary) ? (
                     <View className="flex-row flex-wrap gap-2">
                       {normalized.pmbjpCode ? (
                         <View className="border border-[#8EB69B] rounded-lg px-2.5 py-1 bg-[#8EB69B]/15">
@@ -269,7 +287,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
 
                   <View className="gap-1 pt-2 border-t border-[#8EB69B]/50">
                     <Text className="font-grotesk-bold text-xs uppercase tracking-wider text-[#235347]/75">
-                      Therapeutic Use
+                      {t.therapeuticUseTitle}
                     </Text>
                     <Text className="font-garamond text-base leading-6 text-[#235347]">
                       {normalized.therapeuticUse}
@@ -278,7 +296,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
 
                   <View className="gap-1 pt-2 border-t border-[#8EB69B]/50">
                     <Text className="font-grotesk-bold text-xs uppercase tracking-wider text-[#235347]/75">
-                      Dosage & Safety Note
+                      {t.dosageSafetyNoteTitle}
                     </Text>
                     <Text className="font-garamond text-base leading-6 text-[#235347]/90">
                       {normalized.usageNote}
@@ -290,7 +308,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                 <View className="border border-[#8EB69B] rounded-2xl p-4 bg-[#8EB69B]/15 gap-3">
                   <View className="flex-row items-center justify-between">
                     <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/80">
-                      Price Comparison
+                      {t.priceComparisonTitle}
                     </Text>
                     <View className="bg-[#235347] rounded-full px-2.5 py-0.5">
                       <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
@@ -302,7 +320,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                   <View className="flex-row gap-3">
                     <View className="flex-1 border border-[#8EB69B] rounded-xl p-3 bg-[#DAF1DE] gap-1">
                       <Text className="font-grotesk-medium text-xs text-[#235347]/70">
-                        Branded MRP
+                        {t.brandedMrpLabel}
                       </Text>
                       <Text className="font-grotesk-bold text-xs text-[#235347]">
                         {normalized.brandName}
@@ -315,8 +333,8 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                     <View className="flex-1 border border-[#235347] rounded-xl p-3 bg-[#DAF1DE] gap-1">
                       <Text className="font-grotesk-medium text-xs text-[#235347]/80">
                         {normalized.isJanAushadhi
-                          ? 'Jan Aushadhi Price'
-                          : 'Generic Equivalent'}
+                          ? t.janAushadhiPriceLabel
+                          : t.genericEquivalentCol}
                       </Text>
                       <Text className="font-grotesk-bold text-xs text-[#235347]">
                         {normalized.genericName}
@@ -331,10 +349,35 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                 {/* 3. Nearest Medical Shop Locator & Direct Store Links */}
                 <View className="gap-2.5">
                   <Text className="font-fraunces text-lg text-[#235347]">
-                    Where to Buy Same Composition
+                    {t.whereToBuyTitle}
                   </Text>
 
                   <NearbyShopsCard compact />
+
+                  {scannedId ? (
+                    <Pressable
+                      onPress={() =>
+                        void handleVerifyJanAushadhiWithGemini(scannedId)
+                      }
+                      disabled={isVerifying}
+                      accessibilityRole="button"
+                      className="border border-[#8EB69B] rounded-xl px-3.5 py-2.5 bg-[#8EB69B]/15 flex-row items-center justify-center gap-2"
+                    >
+                      {isVerifying ? (
+                        <ActivityIndicator
+                          size="small"
+                          color={MEDIMIND_COLORS.pine}
+                        />
+                      ) : (
+                        <IconSlot name="verified_salt" size="sm" />
+                      )}
+                      <Text className="font-grotesk-bold text-xs text-[#235347]">
+                        {isVerifying
+                          ? t.verifyingWithGemini
+                          : t.verifyWithGemini}
+                      </Text>
+                    </Pressable>
+                  ) : null}
 
                   {pharmacyLinks.map((item) => (
                     <Pressable
@@ -369,7 +412,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                 {target?.kind === 'scanned' && onRemoveMedicine ? (
                   <View className="border-t border-[#8EB69B] pt-4 gap-2">
                     <Text className="font-grotesk-medium text-xs text-[#235347]/75">
-                      No longer taking {target.medicine.brandName}?
+                      {t.noLongerTaking} {target.medicine.brandName}?
                     </Text>
                     <RemoveMedicineButton
                       medicineName={target.medicine.brandName}

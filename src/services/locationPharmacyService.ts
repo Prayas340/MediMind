@@ -1,6 +1,10 @@
 import * as Location from 'expo-location';
 import { Platform } from 'react-native';
 import { NearbyMedicalShop, UserCoordinates } from '../types/medical';
+import {
+  findNearestMedicalShopsWithGemini,
+  GeminiNearbyShopCandidate,
+} from './geminiService';
 
 interface PhotonFeatureProperties {
   osm_id?: number;
@@ -36,6 +40,7 @@ export interface LocationAcquisitionResult {
 export interface NearbyShopsLookupResult {
   localityLabel: string | null;
   shops: NearbyMedicalShop[];
+  usedGemini: boolean;
 }
 
 const PHOTON_BASE = 'https://photon.komoot.io';
@@ -277,6 +282,7 @@ function normalizeAndSortShops(
       isJanAushadhi,
       directionsUrl: `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}`,
       mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${rawName} ${address}`)}`,
+      source: 'gps',
     });
   }
 
@@ -285,13 +291,76 @@ function normalizeAndSortShops(
   );
 }
 
+function convertGeminiCandidates(
+  candidates: GeminiNearbyShopCandidate[],
+  userLat: number,
+  userLon: number
+): NearbyMedicalShop[] {
+  const origin = `${userLat},${userLon}`;
+  return candidates.map((candidate, index) => {
+    const hasCoords =
+      candidate.latitude !== null && candidate.longitude !== null;
+    const distanceKm = hasCoords
+      ? calculateHaversineKm(
+          userLat,
+          userLon,
+          candidate.latitude!,
+          candidate.longitude!
+        )
+      : candidate.estimatedDistanceKm ?? 1.5 + index * 0.4;
+    const destination = hasCoords
+      ? `${candidate.latitude},${candidate.longitude}`
+      : encodeURIComponent(`${candidate.name} ${candidate.address}`);
+
+    return {
+      id: `gemini_${index}_${candidate.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+      name: candidate.name,
+      address: candidate.address,
+      latitude: candidate.latitude ?? userLat,
+      longitude: candidate.longitude ?? userLon,
+      distanceKm,
+      distanceLabel: hasCoords
+        ? formatDistanceLabel(distanceKm)
+        : candidate.estimatedDistanceKm !== null
+          ? `~${formatDistanceLabel(distanceKm)}`
+          : 'Nearby',
+      isJanAushadhi:
+        candidate.isJanAushadhi || JAN_AUSHADHI_RE.test(candidate.name),
+      directionsUrl: `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}`,
+      mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${candidate.name} ${candidate.address}`)}`,
+      source: 'gemini',
+    };
+  });
+}
+
+function mergeNearbyShops(
+  geminiShops: NearbyMedicalShop[],
+  gpsShops: NearbyMedicalShop[]
+): NearbyMedicalShop[] {
+  const seenNames = new Set<string>();
+  const merged: NearbyMedicalShop[] = [];
+
+  for (const shop of [...gpsShops, ...geminiShops]) {
+    const normalized = shop.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (seenNames.has(normalized)) {
+      continue;
+    }
+    seenNames.add(normalized);
+    merged.push(shop);
+  }
+
+  return merged.sort((a, b) => a.distanceKm - b.distanceKm);
+}
+
 /**
  * Resolves the user's locality label and finds nearest medical shops / pharmacies
- * sorted strictly by ascending GPS distance from the user.
+ * using both Gemini Search grounding and real-time GPS geospatial lookup,
+ * sorted strictly by ascending distance from the user.
  */
 export async function findNearestMedicalShops(
   latitude: number,
-  longitude: number
+  longitude: number,
+  options?: { medicineNames?: string[]; apiKeyOverride?: string }
 ): Promise<NearbyShopsLookupResult> {
   const reverseUrl = `${PHOTON_BASE}/reverse?lat=${latitude}&lon=${longitude}&limit=1`;
   const primaryQueries = buildPhotonQueries(latitude, longitude, 0.06, true);
@@ -300,18 +369,6 @@ export async function findNearestMedicalShops(
     fetchPhotonFeatures(reverseUrl),
     ...primaryQueries.map((queryUrl) => fetchPhotonFeatures(queryUrl)),
   ]);
-
-  let combinedFeatures = primaryBatches.flat();
-  let shops = normalizeAndSortShops(combinedFeatures, latitude, longitude);
-
-  if (shops.length < 2) {
-    const widerQueries = buildPhotonQueries(latitude, longitude, 0.18, false);
-    const widerBatches = await Promise.all(
-      widerQueries.map((queryUrl) => fetchPhotonFeatures(queryUrl))
-    );
-    combinedFeatures = [...combinedFeatures, ...widerBatches.flat()];
-    shops = normalizeAndSortShops(combinedFeatures, latitude, longitude);
-  }
 
   const revProps = reverseFeatures[0]?.properties;
   const localityLabel = revProps
@@ -324,8 +381,47 @@ export async function findNearestMedicalShops(
         .join(', ') || null
     : null;
 
+  let combinedFeatures = primaryBatches.flat();
+  let gpsShops = normalizeAndSortShops(combinedFeatures, latitude, longitude);
+
+  const widerPromise =
+    gpsShops.length < 2
+      ? Promise.all(
+          buildPhotonQueries(latitude, longitude, 0.18, false).map((q) =>
+            fetchPhotonFeatures(q)
+          )
+        )
+      : Promise.resolve([] as PhotonFeature[][]);
+
+  const geminiPromise = findNearestMedicalShopsWithGemini(
+    {
+      latitude,
+      longitude,
+      localityLabel,
+      medicineNames: options?.medicineNames,
+    },
+    options?.apiKeyOverride
+  );
+
+  const [widerBatches, geminiCandidates] = await Promise.all([
+    widerPromise,
+    geminiPromise,
+  ]);
+
+  if (widerBatches.length > 0) {
+    combinedFeatures = [...combinedFeatures, ...widerBatches.flat()];
+    gpsShops = normalizeAndSortShops(combinedFeatures, latitude, longitude);
+  }
+
+  const geminiShops = convertGeminiCandidates(
+    geminiCandidates,
+    latitude,
+    longitude
+  );
+
   return {
     localityLabel,
-    shops,
+    shops: mergeNearbyShops(geminiShops, gpsShops),
+    usedGemini: geminiShops.length > 0,
   };
 }

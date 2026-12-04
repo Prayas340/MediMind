@@ -217,3 +217,22 @@ export async function removeMedicineFromFirestore(
 
   await batch.commit();
 }
+
+/**
+ * Updates a prescription's medicines array in Cloud Firestore after
+ * Gemini lookup enriches official Jan Aushadhi portal URLs or pricing.
+ */
+export async function updatePrescriptionMedicinesInFirestore(
+  uid: string,
+  prescription: Prescription
+): Promise<void> {
+  const firestore = getFirestoreDb();
+  if (!firestore) {
+    return;
+  }
+
+  const rxDoc = doc(firestore, 'users', uid, 'prescriptions', prescription.id);
+  await updateDoc(rxDoc, {
+    medicines: sanitizeForFirestore(prescription.medicines),
+  });
+}

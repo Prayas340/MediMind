@@ -1,6 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -11,6 +10,7 @@ import {
 import { IconSlot } from '../components/IconSlot';
 import { SafetyAlertBanner } from '../components/SafetyAlertBanner';
 import { useMediMind } from '../context/MediMindContext';
+import { TRANSLATIONS, translateMealTiming } from '../i18n/translations';
 import { VOICE_LANGUAGE_OPTIONS } from '../theme/colors';
 import { Prescription } from '../types/medical';
 import { formatRecordDate } from '../utils/formatting';
@@ -33,8 +33,19 @@ export const RecordsScreen: React.FC = () => {
     openMedicineDetail,
   } = useMediMind();
 
+  const t = TRANSLATIONS[voiceLanguage];
   const [selectedPrescription, setSelectedPrescription] =
     useState<Prescription | null>(null);
+  const [clearArmed, setClearArmed] = useState<boolean>(false);
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clearTimerRef.current) {
+        clearTimeout(clearTimerRef.current);
+      }
+    };
+  }, []);
 
   const sortedPrescriptions = useMemo(() => {
     return [...prescriptions].sort(
@@ -42,22 +53,25 @@ export const RecordsScreen: React.FC = () => {
     );
   }, [prescriptions]);
 
-  const confirmClearAllData = () => {
-    Alert.alert(
-      'Clear All Stored Data',
-      'This removes all locally saved prescriptions, schedules, and voice preferences from this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear All',
-          style: 'destructive',
-          onPress: () => {
-            setSelectedPrescription(null);
-            void handleClearAllData();
-          },
-        },
-      ]
-    );
+  const handleConfirmClearAll = () => {
+    if (!clearArmed) {
+      setClearArmed(true);
+      if (clearTimerRef.current) {
+        clearTimeout(clearTimerRef.current);
+      }
+      clearTimerRef.current = setTimeout(() => {
+        setClearArmed(false);
+      }, 4000);
+      return;
+    }
+
+    if (clearTimerRef.current) {
+      clearTimeout(clearTimerRef.current);
+      clearTimerRef.current = null;
+    }
+    setClearArmed(false);
+    setSelectedPrescription(null);
+    void handleClearAllData();
   };
 
   return (
@@ -79,7 +93,7 @@ export const RecordsScreen: React.FC = () => {
               />
               <View className="flex-1 gap-0.5">
                 <Text className="font-fraunces-bold text-2xl text-[#235347]">
-                  Saved Prescriptions
+                  {t.savedPrescriptionsTitle}
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -96,7 +110,7 @@ export const RecordsScreen: React.FC = () => {
               className="border border-[#235347] rounded-xl px-3 py-2 bg-[#DAF1DE]"
             >
               <Text className="font-grotesk-bold text-xs text-[#235347]">
-                Sign Out
+                {t.signOut}
               </Text>
             </Pressable>
           </View>
@@ -106,10 +120,10 @@ export const RecordsScreen: React.FC = () => {
             <IconSlot name="storage_status" size="sm" />
             <Text className="font-grotesk-medium text-xs text-[#235347]/80">
               {isCloudSynced
-                ? 'Cloud Firestore Synced'
+                ? t.cloudSynced
                 : isHydrated
-                  ? 'Local Device Storage Ready'
-                  : 'Initializing Local Storage...'}
+                  ? t.localStorageReady
+                  : t.initializingStorage}
             </Text>
           </View>
         </View>
@@ -126,12 +140,11 @@ export const RecordsScreen: React.FC = () => {
                 accessibilityLabel="Prescription archive icon"
               />
               <Text className="font-fraunces text-xl text-[#235347] flex-1">
-                Prescription Archive
+                {t.prescriptionArchiveTitle}
               </Text>
             </View>
             <Text className="font-garamond text-base leading-6 text-[#235347]/85">
-              0 prescriptions stored. Scanned prescriptions will appear here
-              chronologically.
+              {t.zeroPrescriptionsBody}
             </Text>
           </View>
         ) : (
@@ -149,7 +162,7 @@ export const RecordsScreen: React.FC = () => {
                       {rx.doctorName}
                     </Text>
                     <Text className="font-grotesk-medium text-xs text-[#235347]/70">
-                      {formatRecordDate(rx.scanDate)}
+                      {formatRecordDate(rx.scanDate, voiceLanguage)}
                     </Text>
                   </View>
 
@@ -157,7 +170,9 @@ export const RecordsScreen: React.FC = () => {
                     <View className="bg-[#8EB69B]/30 rounded-full px-2.5 py-0.5">
                       <Text className="font-grotesk-medium text-xs text-[#235347]">
                         {rx.medicines.length}{' '}
-                        {rx.medicines.length === 1 ? 'medicine' : 'medicines'}
+                        {rx.medicines.length === 1
+                          ? t.medicineSingular
+                          : t.medicinePlural}
                       </Text>
                     </View>
                     {/* ICON_SLOT: record_detail_chevron */}
@@ -175,16 +190,19 @@ export const RecordsScreen: React.FC = () => {
 
         {/* Settings Section */}
         <View className="border-t border-[#8EB69B] pt-6 gap-5">
-          <View className="gap-3">
+          <View className="gap-2">
             <View className="flex-row items-center gap-2.5">
               {/* ICON_SLOT: voice_language */}
               <IconSlot name="voice_language" size="sm" />
               <Text className="font-fraunces text-lg text-[#235347]">
-                Voice Readout Language
+                {t.appLanguageHeading}
               </Text>
             </View>
+            <Text className="font-garamond text-xs text-[#235347]/80">
+              {t.appLanguageSub}
+            </Text>
 
-            <View className="flex-row flex-wrap gap-2">
+            <View className="flex-row flex-wrap gap-2 pt-1">
               {VOICE_LANGUAGE_OPTIONS.map((option) => {
                 const isSelected = voiceLanguage === option.code;
                 return (
@@ -215,11 +233,10 @@ export const RecordsScreen: React.FC = () => {
           <View className="border border-[#8EB69B] bg-[#DAF1DE] rounded-2xl p-4 gap-3">
             <View className="gap-1">
               <Text className="font-grotesk-bold text-sm text-[#235347]">
-                Dose Alarm & Vibration Test
+                {t.doseAlarmTestTitle}
               </Text>
               <Text className="font-garamond text-xs text-[#235347]/80">
-                Verify immediate notification banner & heavy haptic buzz on
-                this device for scheduled medication reminders.
+                {t.doseAlarmTestBody}
               </Text>
             </View>
             <Pressable
@@ -230,7 +247,7 @@ export const RecordsScreen: React.FC = () => {
               {/* ICON_SLOT: alarm_bell */}
               <IconSlot name="alarm_bell" size="sm" inverted />
               <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
-                Test Alarm Buzz
+                {t.testAlarmBuzzBtn}
               </Text>
             </Pressable>
             {alarmFeedback ? (
@@ -241,14 +258,20 @@ export const RecordsScreen: React.FC = () => {
           </View>
 
           <Pressable
-            onPress={confirmClearAllData}
+            onPress={handleConfirmClearAll}
             accessibilityRole="button"
-            className="w-full border border-[#235347] rounded-xl py-3.5 px-4 flex-row items-center justify-center gap-3 bg-[#DAF1DE]"
+            className={`w-full border border-[#235347] rounded-xl py-3.5 px-4 flex-row items-center justify-center gap-3 ${
+              clearArmed ? 'bg-[#235347]' : 'bg-[#DAF1DE]'
+            }`}
           >
             {/* ICON_SLOT: clear_storage */}
-            <IconSlot name="clear_storage" size="sm" />
-            <Text className="font-grotesk-bold text-sm text-[#235347]">
-              Clear All Stored Data
+            <IconSlot name="clear_storage" size="sm" inverted={clearArmed} />
+            <Text
+              className={`font-grotesk-bold text-sm ${
+                clearArmed ? 'text-[#DAF1DE]' : 'text-[#235347]'
+              }`}
+            >
+              {clearArmed ? t.clearAllConfirmBtn : t.clearAllDataBtn}
             </Text>
           </Pressable>
         </View>
@@ -271,7 +294,10 @@ export const RecordsScreen: React.FC = () => {
                       {selectedPrescription.doctorName}
                     </Text>
                     <Text className="font-grotesk-medium text-xs text-[#235347]/75">
-                      {formatRecordDate(selectedPrescription.scanDate)}
+                      {formatRecordDate(
+                        selectedPrescription.scanDate,
+                        voiceLanguage
+                      )}
                       {selectedPrescription.clinicName
                         ? ` • ${selectedPrescription.clinicName}`
                         : ''}
@@ -281,7 +307,7 @@ export const RecordsScreen: React.FC = () => {
                   <Pressable
                     onPress={() => setSelectedPrescription(null)}
                     accessibilityRole="button"
-                    accessibilityLabel="Close prescription details"
+                    accessibilityLabel={t.close}
                     className="p-2 border border-[#8EB69B] rounded-xl bg-[#DAF1DE]"
                   >
                     {/* ICON_SLOT: modal_close */}
@@ -295,7 +321,7 @@ export const RecordsScreen: React.FC = () => {
                 >
                   <View className="border border-[#8EB69B] rounded-2xl p-4 bg-[#8EB69B]/15 gap-1">
                     <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/70">
-                      Diagnosis Summary
+                      {t.diagnosisSummaryTitle}
                     </Text>
                     <Text className="font-garamond text-base leading-6 text-[#235347]">
                       {selectedPrescription.diagnosisSummary}
@@ -308,7 +334,8 @@ export const RecordsScreen: React.FC = () => {
 
                   <View className="gap-2.5">
                     <Text className="font-fraunces text-lg text-[#235347]">
-                      Prescribed Medicines ({selectedPrescription.medicines.length})
+                      {t.prescribedMedicinesTitle} (
+                      {selectedPrescription.medicines.length})
                     </Text>
                     {selectedPrescription.medicines.map((item) => (
                       <Pressable
@@ -334,14 +361,14 @@ export const RecordsScreen: React.FC = () => {
                         <Text className="font-grotesk-medium text-xs text-[#235347]/80">
                           {item.genericSalt}
                           {item.strengthMg ? ` • ${item.strengthMg}` : ''} •{' '}
-                          {item.mealTiming}
+                          {translateMealTiming(item.mealTiming, voiceLanguage)}
                         </Text>
                         <Text className="font-garamond text-sm text-[#235347]/85 mt-0.5">
                           {item.plainLanguagePurpose}
                         </Text>
-                        <View className="flex-row items-center justify-between pt-2 mt-1 border-t border-[#8EB69B]/50">
+                        <View className="flex-row items-center justify-between pt-1.5 mt-1 border-t border-[#8EB69B]/40">
                           <Text className="font-grotesk-bold text-xs text-[#235347]">
-                            View Composition, Generic & Buy Links
+                            {t.viewCompAndShops}
                           </Text>
                           {/* ICON_SLOT: external_link */}
                           <IconSlot name="external_link" size="sm" />

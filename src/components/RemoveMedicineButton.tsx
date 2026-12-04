@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text } from 'react-native';
+import { useMediMind } from '../context/MediMindContext';
+import { TRANSLATIONS } from '../i18n/translations';
 
 interface RemoveMedicineButtonProps {
   medicineName: string;
@@ -16,6 +18,8 @@ export const RemoveMedicineButton: React.FC<RemoveMedicineButtonProps> = ({
   onConfirm,
   fullWidth = false,
 }) => {
+  const { voiceLanguage } = useMediMind();
+  const t = TRANSLATIONS[voiceLanguage];
   const [isArmed, setIsArmed] = useState<boolean>(false);
   const [isRemoving, setIsRemoving] = useState<boolean>(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,14 +62,14 @@ export const RemoveMedicineButton: React.FC<RemoveMedicineButtonProps> = ({
   };
 
   const label = isRemoving
-    ? 'Removing...'
+    ? '...'
     : isArmed
       ? fullWidth
-        ? 'Tap Again to Confirm Removal'
-        : 'Confirm'
+        ? t.tapAgainConfirmRemoval
+        : t.confirm
       : fullWidth
-        ? 'Stop & Remove Medicine'
-        : 'Remove';
+        ? t.stopRemoveMedicine
+        : t.remove;
 
   return (
     <Pressable

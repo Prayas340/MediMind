@@ -4,6 +4,11 @@ import { IconSlot } from '../components/IconSlot';
 import { RemoveMedicineButton } from '../components/RemoveMedicineButton';
 import { useMediMind } from '../context/MediMindContext';
 import {
+  TRANSLATIONS,
+  translateMealTiming,
+  translateTimeOfDay,
+} from '../i18n/translations';
+import {
   ROUTINE_WINDOW_DEFAULTS,
   TIME_OF_DAY_ORDER,
 } from '../theme/colors';
@@ -19,6 +24,7 @@ export const TodayScreen: React.FC = () => {
   const {
     medicines,
     timetableSlots,
+    voiceLanguage,
     caregiverFeedback,
     setActiveTab,
     openMedicineDetail,
@@ -27,7 +33,12 @@ export const TodayScreen: React.FC = () => {
     handleShareCaregiverSummary,
   } = useMediMind();
 
-  const todayLabel = useMemo(() => formatHeaderDate(new Date()), []);
+  const t = TRANSLATIONS[voiceLanguage];
+
+  const todayLabel = useMemo(
+    () => formatHeaderDate(new Date(), voiceLanguage),
+    [voiceLanguage]
+  );
   const totalCount = timetableSlots.length;
   const completedCount = useMemo(
     () => timetableSlots.filter((slot) => slot.isCompleted).length,
@@ -62,10 +73,10 @@ export const TodayScreen: React.FC = () => {
           <View className="flex-row items-baseline justify-between">
             <View className="gap-0.5">
               <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/75">
-                Daily Adherence
+                {t.dailyAdherence}
               </Text>
               <Text className="font-grotesk-bold text-sm text-[#235347]">
-                {completedCount} / {totalCount} doses taken
+                {completedCount} / {totalCount} {t.dosesTakenSuffix}
               </Text>
             </View>
             <Text className="font-fraunces-bold text-2xl text-[#235347]">
@@ -94,13 +105,12 @@ export const TodayScreen: React.FC = () => {
               accessibilityLabel="Today’s timetable checklist icon"
             />
             <Text className="font-fraunces text-xl text-[#235347] flex-1">
-              Today’s Timetable
+              {t.todaysTimetable}
             </Text>
           </View>
 
           <Text className="font-garamond text-base leading-6 text-[#235347]/85">
-            No active medication schedule yet. Scan a prescription to
-            auto-populate your daily timetable.
+            {t.todayEmptyBody}
           </Text>
 
           <Pressable
@@ -116,7 +126,7 @@ export const TodayScreen: React.FC = () => {
               accessibilityLabel="Scan prescription icon"
             />
             <Text className="font-grotesk-bold text-sm text-[#DAF1DE]">
-              Scan Prescription
+              {t.scanPrescription}
             </Text>
           </Pressable>
         </View>
@@ -125,21 +135,23 @@ export const TodayScreen: React.FC = () => {
         <View className="gap-6">
           {TIME_OF_DAY_ORDER.map((period) => {
             const slots = groupedSlots[period];
+            const periodLabel = translateTimeOfDay(period, voiceLanguage);
             return (
               <View key={period} className="gap-3">
                 <View className="flex-row items-center justify-between">
                   <Text className="font-fraunces text-xl text-[#235347]">
-                    {period} ({ROUTINE_WINDOW_DEFAULTS[period].time})
+                    {periodLabel} ({ROUTINE_WINDOW_DEFAULTS[period].time})
                   </Text>
                   <Text className="font-grotesk-medium text-xs text-[#235347]/70">
-                    {slots.length} {slots.length === 1 ? 'dose' : 'doses'}
+                    {slots.length}{' '}
+                    {slots.length === 1 ? t.doseSingular : t.dosePlural}
                   </Text>
                 </View>
 
                 {slots.length === 0 ? (
                   <View className="border border-[#8EB69B]/70 rounded-2xl px-4 py-3 bg-[#8EB69B]/10">
                     <Text className="font-garamond text-sm text-[#235347]/75">
-                      No doses scheduled for {period.toLowerCase()}.
+                      {t.noDosesScheduledFor} {periodLabel.toLowerCase()}.
                     </Text>
                   </View>
                 ) : (
@@ -208,7 +220,10 @@ export const TodayScreen: React.FC = () => {
                               </Text>
                               <View className="bg-[#8EB69B]/30 rounded-full px-2.5 py-0.5">
                                 <Text className="font-grotesk-medium text-xs text-[#235347]">
-                                  {slot.mealTiming}
+                                  {translateMealTiming(
+                                    slot.mealTiming,
+                                    voiceLanguage
+                                  )}
                                 </Text>
                               </View>
                             </View>
@@ -247,7 +262,7 @@ export const TodayScreen: React.FC = () => {
             accessibilityLabel="Share today’s progress icon"
           />
           <Text className="font-grotesk-bold text-sm text-[#235347]">
-            Share Today’s Progress
+            {t.shareTodaysProgress}
           </Text>
         </Pressable>
 

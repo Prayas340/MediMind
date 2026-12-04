@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useMediMind } from '../context/MediMindContext';
+import { TRANSLATIONS } from '../i18n/translations';
 import { MEDIMIND_COLORS } from '../theme/colors';
 import {
   buildMapsPharmacySearchUrl,
@@ -15,20 +16,23 @@ interface NearbyShopsCardProps {
 
 /**
  * Prompts for user GPS permission and displays the closest real medical shops
- * and Jan Aushadhi Kendras ranked by exact distance with turn-by-turn Maps links.
+ * and Jan Aushadhi Kendras ranked by exact distance with Gemini Search & Maps links.
  */
 export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
   compact = false,
 }) => {
   const {
+    voiceLanguage,
     userCoordinates,
     userLocalityLabel,
     nearbyShops,
     nearbyShopsStatus,
     nearbyShopsError,
+    nearbyShopsUsedGemini,
     handleFindNearbyMedicalShops,
   } = useMediMind();
   const [linkFeedback, setLinkFeedback] = useState<string | null>(null);
+  const t = TRANSLATIONS[voiceLanguage];
 
   const isBusy =
     nearbyShopsStatus === 'locating' || nearbyShopsStatus === 'searching';
@@ -62,19 +66,24 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1 gap-0.5">
           <Text className="font-grotesk-medium text-xs uppercase tracking-wider text-[#235347]/75">
-            Nearest Medical Shop Locator
+            {t.nearestShopHeader}
           </Text>
           <Text className="font-fraunces text-lg text-[#235347]">
-            Closest Pharmacy & Jan Aushadhi Kendra
+            {t.closestPharmacyHeading}
           </Text>
           {userLocalityLabel ? (
             <Text className="font-grotesk text-xs text-[#235347]/80">
-              Near: {userLocalityLabel}
+              {t.nearLabel}: {userLocalityLabel}
             </Text>
           ) : userCoordinates ? (
             <Text className="font-grotesk text-xs text-[#235347]/80">
               GPS: {userCoordinates.latitude.toFixed(4)},{' '}
               {userCoordinates.longitude.toFixed(4)}
+            </Text>
+          ) : null}
+          {nearbyShopsStatus === 'ready' && nearbyShopsUsedGemini ? (
+            <Text className="font-grotesk-bold text-xs text-[#235347]">
+              {t.poweredByGeminiGps}
             </Text>
           ) : null}
         </View>
@@ -86,7 +95,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
             className="border border-[#235347] rounded-lg px-2.5 py-1.5 bg-[#DAF1DE]"
           >
             <Text className="font-grotesk-bold text-xs text-[#235347]">
-              Refresh
+              {t.refresh}
             </Text>
           </Pressable>
         ) : null}
@@ -97,8 +106,8 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
           <ActivityIndicator size="small" color={MEDIMIND_COLORS.pine} />
           <Text className="font-garamond text-sm text-[#235347]">
             {nearbyShopsStatus === 'locating'
-              ? 'Requesting your location permission…'
-              : 'Finding nearest medical shops around you…'}
+              ? t.requestingLocation
+              : t.searchingShops}
           </Text>
         </View>
       ) : null}
@@ -106,8 +115,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
       {nearbyShopsStatus !== 'ready' && !isBusy ? (
         <View className="gap-2.5">
           <Text className="font-garamond text-sm leading-5 text-[#235347]/90">
-            Allow location access to detect the closest medical shop and Jan
-            Aushadhi store with walking/driving distance and directions.
+            {t.locationPromptBody}
           </Text>
 
           {nearbyShopsError ? (
@@ -125,8 +133,8 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
             <IconSlot name="locate_nearest_shop" size="sm" inverted />
             <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
               {nearbyShopsStatus === 'denied' || nearbyShopsStatus === 'error'
-                ? 'Retry Location & Find Nearest Med Shop'
-                : 'Use My Location to Find Nearest Med Shop'}
+                ? t.retryLocationBtn
+                : t.useLocationBtn}
             </Text>
           </Pressable>
         </View>
@@ -140,8 +148,8 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
               <View className="bg-[#235347] rounded-full px-2.5 py-0.5">
                 <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
                   {nearestShop.isJanAushadhi
-                    ? 'Nearest Jan Aushadhi & Med Shop'
-                    : 'Nearest Med Shop'}
+                    ? t.nearestJanAushadhiMedShopBadge
+                    : t.nearestMedShopBadge}
                 </Text>
               </View>
               <Text className="font-grotesk-bold text-xs text-[#235347]">
@@ -164,7 +172,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
               className="bg-[#235347] rounded-xl py-2.5 px-3 flex-row items-center justify-between gap-2"
             >
               <Text className="font-grotesk-bold text-xs text-[#DAF1DE]">
-                Open Turn-by-Turn Directions
+                {t.openDirectionsBtn}
               </Text>
               {/* ICON_SLOT: external_link */}
               <IconSlot name="external_link" size="sm" inverted />
@@ -175,7 +183,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
             <View className="border border-[#235347] rounded-xl p-3 bg-[#DAF1DE] flex-row items-center justify-between gap-3">
               <View className="flex-1 gap-0.5">
                 <Text className="font-grotesk-bold text-xs text-[#235347]">
-                  Nearest Jan Aushadhi Kendra •{' '}
+                  {t.nearestJanAushadhiKendraLabel} •{' '}
                   {nearestJanAushadhi.distanceLabel}
                 </Text>
                 <Text className="font-grotesk-medium text-xs text-[#235347]">
@@ -193,7 +201,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
                 className="border border-[#235347] rounded-lg px-2.5 py-1.5 bg-[#8EB69B]/25"
               >
                 <Text className="font-grotesk-bold text-xs text-[#235347]">
-                  Directions
+                  {t.directions}
                 </Text>
               </Pressable>
             </View>
@@ -218,7 +226,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
                 className="border border-[#8EB69B] rounded-lg px-2.5 py-1.5 bg-[#8EB69B]/20"
               >
                 <Text className="font-grotesk-bold text-xs text-[#235347]">
-                  Map
+                  {t.map}
                 </Text>
               </Pressable>
             </View>
@@ -241,7 +249,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
             className="flex-1 border border-[#8EB69B] rounded-xl py-2 px-3 items-center justify-center bg-[#DAF1DE]"
           >
             <Text className="font-grotesk-bold text-xs text-[#235347] text-center">
-              All Nearby Med Shops (Maps)
+              {t.allNearbyMedShopsMaps}
             </Text>
           </Pressable>
 
@@ -258,7 +266,7 @@ export const NearbyShopsCard: React.FC<NearbyShopsCardProps> = ({
             className="flex-1 border border-[#8EB69B] rounded-xl py-2 px-3 items-center justify-center bg-[#DAF1DE]"
           >
             <Text className="font-grotesk-bold text-xs text-[#235347] text-center">
-              Jan Aushadhi Stores (Maps)
+              {t.janAushadhiStoresMaps}
             </Text>
           </Pressable>
         </View>

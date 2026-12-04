@@ -7,8 +7,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DoseAlarmOverlay } from '../components/DoseAlarmOverlay';
 import { MedicineDetailModal } from '../components/MedicineDetailModal';
 import { useMediMind } from '../context/MediMindContext';
+import { TRANSLATIONS } from '../i18n/translations';
 import { GenericsScreen } from '../screens/GenericsScreen';
 import { RecordsScreen } from '../screens/RecordsScreen';
 import { ScanScreen } from '../screens/ScanScreen';
@@ -55,11 +57,26 @@ export const TabNavigator: React.FC = () => {
   const {
     activeTab,
     setActiveTab,
+    voiceLanguage,
     selectedMedicineTarget,
     closeMedicineDetail,
     handleRemoveMedicine,
   } = useMediMind();
   const insets = useSafeAreaInsets();
+  const t = TRANSLATIONS[voiceLanguage];
+
+  const getTabLabel = (key: TabKey): string => {
+    switch (key) {
+      case 'Today':
+        return t.tabToday;
+      case 'Scan':
+        return t.tabScan;
+      case 'Generics':
+        return t.tabGenerics;
+      case 'Records':
+        return t.tabRecords;
+    }
+  };
 
   const renderActiveScreen = () => {
     switch (activeTab) {
@@ -90,6 +107,7 @@ export const TabNavigator: React.FC = () => {
         {TABS.map((tab) => {
           const isActive = activeTab === tab.key;
           const iconPair = TAB_CUSTOM_ICONS[tab.key];
+          const label = getTabLabel(tab.key);
 
           return (
             <Pressable
@@ -106,14 +124,14 @@ export const TabNavigator: React.FC = () => {
                 source={isActive ? iconPair.active : iconPair.inactive}
                 style={{ width: 24, height: 24 }}
                 resizeMode="contain"
-                accessibilityLabel={`${tab.label} tab icon`}
+                accessibilityLabel={`${label} tab icon`}
               />
               <Text
                 className={`font-grotesk-medium text-xs ${
                   isActive ? 'text-[#DAF1DE]' : 'text-[#235347]/80'
                 }`}
               >
-                {tab.label}
+                {label}
               </Text>
             </Pressable>
           );
@@ -125,6 +143,8 @@ export const TabNavigator: React.FC = () => {
         onClose={closeMedicineDetail}
         onRemoveMedicine={handleRemoveMedicine}
       />
+
+      <DoseAlarmOverlay />
     </View>
   );
 };
