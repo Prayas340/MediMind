@@ -19,13 +19,11 @@ export const TodayScreen: React.FC = () => {
   const {
     medicines,
     timetableSlots,
-    speakingSlotId,
     caregiverFeedback,
     setActiveTab,
     openMedicineDetail,
     handleToggleDose,
     handleRemoveMedicine,
-    handlePlayVoiceInstruction,
     handleShareCaregiverSummary,
   } = useMediMind();
 
@@ -147,7 +145,6 @@ export const TodayScreen: React.FC = () => {
                 ) : (
                   <View className="gap-3">
                     {slots.map((slot) => {
-                      const isSpeaking = speakingSlotId === slot.id;
                       const matchedMedicine = medicines.find(
                         (item) => item.id === slot.medicineId
                       );
@@ -217,31 +214,13 @@ export const TodayScreen: React.FC = () => {
                             </View>
                           </Pressable>
 
-                          {/* Right: Voice Readout & Discontinue/Remove Controls */}
-                          <View className="items-end gap-1.5">
-                            <Pressable
-                              onPress={() =>
-                                void handlePlayVoiceInstruction(slot)
-                              }
-                              accessibilityRole="button"
-                              accessibilityLabel={`Play voice instruction for ${slot.medicineName}`}
-                              className={`p-2 rounded-xl border ${
-                                isSpeaking
-                                  ? 'border-[#235347] bg-[#8EB69B]/35'
-                                  : 'border-[#8EB69B] bg-[#DAF1DE]'
-                              }`}
-                            >
-                              {/* ICON_SLOT: voice_play */}
-                              <IconSlot name="voice_play" size="sm" />
-                            </Pressable>
-
-                            <RemoveMedicineButton
-                              medicineName={slot.medicineName}
-                              onConfirm={() =>
-                                handleRemoveMedicine(slot.medicineId, slot.id)
-                              }
-                            />
-                          </View>
+                          {/* Right: Discontinue / Remove Control */}
+                          <RemoveMedicineButton
+                            medicineName={slot.medicineName}
+                            onConfirm={() =>
+                              handleRemoveMedicine(slot.medicineId, slot.id)
+                            }
+                          />
                         </View>
                       );
                     })}
