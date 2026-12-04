@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { IconSlot } from '../components/IconSlot';
+import { NearbyShopsCard } from '../components/NearbyShopsCard';
 import { RemoveMedicineButton } from '../components/RemoveMedicineButton';
 import { useMediMind } from '../context/MediMindContext';
 import { JAN_AUSHADHI_CATALOG } from '../data/janAushadhiCatalog';
@@ -17,6 +18,10 @@ import {
   formatInr,
   formatSavingsPercent,
 } from '../utils/formatting';
+import {
+  buildJanAushadhiMedicineUrl,
+  openExternalUrlSafe,
+} from '../utils/janAushadhiLinks';
 
 const GENERICS_PHONE_PINE = require('../../assets/icons/generics-phone-pine.png');
 const GENERICS_PHONE_MINT = require('../../assets/icons/generics-phone-mint.png');
@@ -32,6 +37,11 @@ export const GenericsScreen: React.FC = () => {
   } = useMediMind();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterMode, setFilterMode] = useState<GenericsFilterMode>('all');
+  const [linkFeedback, setLinkFeedback] = useState<string | null>(null);
+
+  const handleOpenExternalLink = async (url: string) => {
+    setLinkFeedback(await openExternalUrlSafe(url));
+  };
 
   const filteredMedicines = useMemo(() => {
     const trimmed = searchQuery.trim().toLowerCase();
@@ -158,6 +168,15 @@ export const GenericsScreen: React.FC = () => {
         </View>
       </View>
 
+      {/* Nearest Medical Shop & Jan Aushadhi GPS Locator */}
+      <NearbyShopsCard />
+
+      {linkFeedback ? (
+        <Text className="font-garamond text-sm text-[#235347]">
+          {linkFeedback}
+        </Text>
+      ) : null}
+
       {/* Scanned Prescription Matches Section */}
       <View className="gap-4">
         {medicines.length === 0 ? (
@@ -235,6 +254,14 @@ export const GenericsScreen: React.FC = () => {
                     item.brandMrpInr,
                     generic?.genericPriceInr
                   );
+                  const janAushadhiUrl = buildJanAushadhiMedicineUrl({
+                    pmbjpCode: generic?.pmbjpCode ?? null,
+                    genericName: generic?.genericName ?? item.brandName,
+                    activeSalt: item.strengthMg
+                      ? `${item.genericSalt} ${item.strengthMg}`
+                      : item.genericSalt,
+                    officialUrl: generic?.officialUrl ?? null,
+                  });
 
                   return (
                     <View
@@ -311,6 +338,31 @@ export const GenericsScreen: React.FC = () => {
                         </View>
                       </View>
 
+                      <Pressable
+                        onPress={() =>
+                          void handleOpenExternalLink(janAushadhiUrl)
+                        }
+                        accessibilityRole="link"
+                        className="border border-[#235347] rounded-xl px-3 py-2 bg-[#8EB69B]/20 flex-row items-center justify-between gap-2"
+                      >
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-grotesk-bold text-xs text-[#235347]">
+                            Jan Aushadhi Website Link
+                            {generic?.pmbjpCode
+                              ? ` • PMBJP Code ${generic.pmbjpCode}`
+                              : ''}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="font-grotesk text-xs text-[#235347]/75"
+                          >
+                            {janAushadhiUrl}
+                          </Text>
+                        </View>
+                        {/* ICON_SLOT: external_link */}
+                        <IconSlot name="external_link" size="sm" />
+                      </Pressable>
+
                       <View className="flex-row items-center justify-between gap-2 pt-2 border-t border-[#8EB69B]/50">
                         <Pressable
                           onPress={() =>
@@ -323,7 +375,7 @@ export const GenericsScreen: React.FC = () => {
                           className="flex-1 flex-row items-center gap-2 py-1"
                         >
                           <Text className="font-grotesk-bold text-xs text-[#235347]">
-                            View Composition & Buy Links
+                            View Composition & Nearby Shops
                           </Text>
                           {/* ICON_SLOT: external_link */}
                           <IconSlot name="external_link" size="sm" />
@@ -371,13 +423,15 @@ export const GenericsScreen: React.FC = () => {
                   entry.averageBrandPriceInr,
                   entry.janAushadhiPriceInr
                 );
+                const catalogUrl = buildJanAushadhiMedicineUrl({
+                  pmbjpCode: entry.pmbjpCode,
+                  genericName: entry.genericName,
+                  activeSalt: entry.activeComposition,
+                  officialUrl: entry.officialUrl,
+                });
                 return (
-                  <Pressable
+                  <View
                     key={entry.id}
-                    onPress={() =>
-                      openMedicineDetail({ kind: 'catalog', catalogItem: entry })
-                    }
-                    accessibilityRole="button"
                     className="border border-[#8EB69B] bg-[#DAF1DE] rounded-2xl p-4 gap-3"
                   >
                     <View className="flex-row items-start justify-between gap-3 pb-2.5 border-b border-[#8EB69B]/60">
@@ -429,14 +483,40 @@ export const GenericsScreen: React.FC = () => {
                       {entry.therapeuticUse}
                     </Text>
 
-                    <View className="flex-row items-center justify-between pt-2 border-t border-[#8EB69B]/50">
+                    <Pressable
+                      onPress={() => void handleOpenExternalLink(catalogUrl)}
+                      accessibilityRole="link"
+                      className="border border-[#235347] rounded-xl px-3 py-2 bg-[#8EB69B]/20 flex-row items-center justify-between gap-2"
+                    >
+                      <View className="flex-1 gap-0.5">
+                        <Text className="font-grotesk-bold text-xs text-[#235347]">
+                          Jan Aushadhi Website Link • Code {entry.pmbjpCode}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          className="font-grotesk text-xs text-[#235347]/75"
+                        >
+                          {catalogUrl}
+                        </Text>
+                      </View>
+                      {/* ICON_SLOT: external_link */}
+                      <IconSlot name="external_link" size="sm" />
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() =>
+                        openMedicineDetail({ kind: 'catalog', catalogItem: entry })
+                      }
+                      accessibilityRole="button"
+                      className="flex-row items-center justify-between pt-2 border-t border-[#8EB69B]/50"
+                    >
                       <Text className="font-grotesk-bold text-xs text-[#235347]">
-                        View Composition & Store Links
+                        View Composition & Nearby Shops
                       </Text>
                       {/* ICON_SLOT: external_link */}
                       <IconSlot name="external_link" size="sm" />
-                    </View>
-                  </Pressable>
+                    </Pressable>
+                  </View>
                 );
               })}
             </View>

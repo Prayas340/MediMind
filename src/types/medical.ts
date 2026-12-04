@@ -36,6 +36,7 @@ export interface JanAushadhiMedicine {
   averageBrandPriceInr: number;
   therapeuticUse: string;
   usageNote: string;
+  officialUrl?: string;
 }
 
 export interface GenericAlternative {
@@ -52,6 +53,7 @@ export interface GenericAlternative {
   isJanAushadhi: boolean;
   compoundMatchVerified: boolean;
   usageNote?: string;
+  officialUrl?: string;
 }
 
 export interface MedicineItem {
@@ -146,3 +148,29 @@ export interface ScanRequestPayload {
 export type MedicineModalTarget =
   | { kind: 'scanned'; medicine: MedicineItem }
   | { kind: 'catalog'; catalogItem: JanAushadhiMedicine };
+
+export interface UserCoordinates {
+  latitude: number;
+  longitude: number;
+}
+
+export interface NearbyMedicalShop {
+  id: string;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  distanceKm: number;
+  distanceLabel: string;
+  isJanAushadhi: boolean;
+  directionsUrl: string;
+  mapsUrl: string;
+}
+
+export type NearbyShopsStatus =
+  | 'idle'
+  | 'locating'
+  | 'searching'
+  | 'ready'
+  | 'denied'
+  | 'error';

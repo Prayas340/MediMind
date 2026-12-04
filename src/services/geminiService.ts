@@ -1,5 +1,6 @@
 import { GoogleGenAI, Schema, Type } from '@google/genai';
 import { findCatalogMatchForSalt } from '../data/janAushadhiCatalog';
+import { buildJanAushadhiMedicineUrl } from '../utils/janAushadhiLinks';
 import {
   PRESCRIPTION_HANDWRITING_GUIDE,
   findExtendedGenericAlternative,
@@ -561,6 +562,13 @@ export async function decodePrescriptionWithGemini(
         isJanAushadhi: true,
         compoundMatchVerified: true,
         usageNote: catalogMatch.usageNote,
+        officialUrl:
+          catalogMatch.officialUrl ??
+          buildJanAushadhiMedicineUrl({
+            pmbjpCode: catalogMatch.pmbjpCode,
+            genericName: catalogMatch.genericName,
+            activeSalt: catalogMatch.activeComposition,
+          }),
       };
     } else if (extendedMatch) {
       genericAlternative = extendedMatch.alternative;
@@ -595,6 +603,11 @@ export async function decodePrescriptionWithGemini(
         savingsPercent: computedSavings,
         isJanAushadhi: Boolean(alt.isJanAushadhi),
         compoundMatchVerified: Boolean(alt.compoundMatchVerified),
+        officialUrl: buildJanAushadhiMedicineUrl({
+          pmbjpCode: alt.pmbjpCode?.trim() || null,
+          genericName: alt.genericName.trim(),
+          activeSalt: alt.activeSalt?.trim() || genericSalt,
+        }),
       };
     }
 

@@ -1,9 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import * as Linking from 'expo-linking';
+import { useMediMind } from '../context/MediMindContext';
 import { MedicineModalTarget } from '../types/medical';
 import { formatInr, formatSavingsPercent } from '../utils/formatting';
+import {
+  buildJanAushadhiMedicineUrl,
+  buildMapsPharmacySearchUrl,
+  openExternalUrlSafe,
+  PMBJP_LOCATE_KENDRA_URL,
+} from '../utils/janAushadhiLinks';
 import { IconSlot } from './IconSlot';
+import { NearbyShopsCard } from './NearbyShopsCard';
 import { RemoveMedicineButton } from './RemoveMedicineButton';
 
 interface MedicineDetailModalProps {
@@ -28,6 +35,7 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
   onClose,
   onRemoveMedicine,
 }) => {
+  const { userCoordinates } = useMediMind();
   const [linkError, setLinkError] = useState<string | null>(null);
 
   const normalized = useMemo(() => {
@@ -60,6 +68,12 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
         savingsLabel,
         compoundVerified: true,
         isJanAushadhi: true,
+        janAushadhiUrl: buildJanAushadhiMedicineUrl({
+          pmbjpCode: item.pmbjpCode,
+          genericName: item.genericName,
+          activeSalt: item.activeComposition,
+          officialUrl: item.officialUrl,
+        }),
       };
     }
 
@@ -101,6 +115,12 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
       savingsLabel,
       compoundVerified: alt?.compoundMatchVerified ?? false,
       isJanAushadhi: alt?.isJanAushadhi ?? false,
+      janAushadhiUrl: buildJanAushadhiMedicineUrl({
+        pmbjpCode: alt?.pmbjpCode ?? null,
+        genericName: alt?.genericName ?? med.brandName,
+        activeSalt: activeComposition,
+        officialUrl: alt?.officialUrl ?? null,
+      }),
     };
   }, [target]);
 
@@ -111,16 +131,28 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
     const encodedSalt = encodeURIComponent(normalized.activeComposition);
     return [
       {
-        id: 'maps_kendra',
-        label: 'Find Nearest Jan Aushadhi Kendra (Maps)',
-        subtitle: 'Locate nearby PMBJP government generic stores',
-        url: 'https://www.google.com/maps/search/?api=1&query=Jan+Aushadhi+Kendra+near+me',
+        id: 'pmbjp_medicine_link',
+        label: normalized.pmbjpCode
+          ? `Jan Aushadhi Website — PMBJP Code ${normalized.pmbjpCode}`
+          : 'Jan Aushadhi Official Medicine Portal Link',
+        subtitle: normalized.janAushadhiUrl,
+        url: normalized.janAushadhiUrl,
       },
       {
-        id: 'pmbjp_portal',
-        label: 'Official PMBJP Jan Aushadhi Portal',
-        subtitle: 'Verify official PMBJP generic catalog & pricing',
-        url: 'https://janaushadhi.gov.in',
+        id: 'pmbjp_kendra_locator',
+        label: 'Official PMBJP Kendra Locator',
+        subtitle: PMBJP_LOCATE_KENDRA_URL,
+        url: PMBJP_LOCATE_KENDRA_URL,
+      },
+      {
+        id: 'maps_kendra',
+        label: userCoordinates
+          ? 'Find Nearest Jan Aushadhi Kendra (Your GPS)'
+          : 'Find Nearest Jan Aushadhi Kendra (Maps)',
+        subtitle: userCoordinates
+          ? 'Opens Google Maps pinned to your detected location'
+          : 'Locate nearby PMBJP government generic stores',
+        url: buildMapsPharmacySearchUrl('Jan Aushadhi Kendra', userCoordinates),
       },
       {
         id: 'apollo_buy',
@@ -135,19 +167,13 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
         url: `https://www.1mg.com/search/all?name=${encodedSalt}`,
       },
     ];
-  }, [normalized]);
+  }, [normalized, userCoordinates]);
 
   const handleOpenStoreLink = async (url: string) => {
     setLinkError(null);
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (!supported) {
-        setLinkError('Unable to open browser link on this device.');
-        return;
-      }
-      await Linking.openURL(url);
-    } catch {
-      setLinkError('Failed to open store link. Please try again.');
+    const err = await openExternalUrlSafe(url);
+    if (err) {
+      setLinkError(err);
     }
   };
 
@@ -302,11 +328,13 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                   </View>
                 </View>
 
-                {/* 3. Direct Store & Online Purchase Links */}
+                {/* 3. Nearest Medical Shop Locator & Direct Store Links */}
                 <View className="gap-2.5">
                   <Text className="font-fraunces text-lg text-[#235347]">
                     Where to Buy Same Composition
                   </Text>
+
+                  <NearbyShopsCard compact />
 
                   {pharmacyLinks.map((item) => (
                     <Pressable
@@ -319,7 +347,10 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                         <Text className="font-grotesk-bold text-sm text-[#235347]">
                           {item.label}
                         </Text>
-                        <Text className="font-garamond text-sm text-[#235347]/80">
+                        <Text
+                          numberOfLines={1}
+                          className="font-garamond text-sm text-[#235347]/80"
+                        >
                           {item.subtitle}
                         </Text>
                       </View>

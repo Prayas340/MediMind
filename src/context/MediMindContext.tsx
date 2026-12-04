@@ -17,12 +17,15 @@ import {
   DecodedPrescriptionResult,
   MedicineItem,
   MedicineModalTarget,
+  NearbyMedicalShop,
+  NearbyShopsStatus,
   OptimizedPrescriptionImage,
   Prescription,
   SafetyWarning,
   ScanRequestPayload,
   TabKey,
   TimetableSlot,
+  UserCoordinates,
   VoiceLanguage,
 } from '../types/medical';
 import { optimizePrescriptionImage } from '../services/cameraService';
@@ -37,6 +40,10 @@ import {
   updateTimetableSlotInFirestore,
 } from '../services/firestoreService';
 import { decodePrescriptionWithGemini } from '../services/geminiService';
+import {
+  findNearestMedicalShops,
+  requestUserCoordinates,
+} from '../services/locationPharmacyService';
 import {
   cancelAllMediMindNotifications,
   cancelAllSlotNotifications,
@@ -100,6 +107,14 @@ export interface MediMindContextValue {
   alarmFeedback: string | null;
   isHydrated: boolean;
   isCloudSynced: boolean;
+
+  // Device location & nearby pharmacy lookup
+  userCoordinates: UserCoordinates | null;
+  userLocalityLabel: string | null;
+  nearbyShops: NearbyMedicalShop[];
+  nearbyShopsStatus: NearbyShopsStatus;
+  nearbyShopsError: string | null;
+  handleFindNearbyMedicalShops: () => Promise<void>;
 
   // Required async action handlers
   handlePrescriptionScan: (
@@ -168,6 +183,15 @@ export const MediMindProvider: React.FC<{
   const [alarmFeedback, setAlarmFeedback] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [isCloudSynced, setIsCloudSynced] = useState<boolean>(false);
+  const [userCoordinates, setUserCoordinates] =
+    useState<UserCoordinates | null>(null);
+  const [userLocalityLabel, setUserLocalityLabel] = useState<string | null>(
+    null
+  );
+  const [nearbyShops, setNearbyShops] = useState<NearbyMedicalShop[]>([]);
+  const [nearbyShopsStatus, setNearbyShopsStatus] =
+    useState<NearbyShopsStatus>('idle');
+  const [nearbyShopsError, setNearbyShopsError] = useState<string | null>(null);
 
   const slotsRef = useRef<TimetableSlot[]>([]);
   const prescriptionsRef = useRef<Prescription[]>([]);
@@ -879,6 +903,46 @@ export const MediMindProvider: React.FC<{
     setScanStatusMessage(null);
   }, []);
 
+  const handleFindNearbyMedicalShops = useCallback(async () => {
+    setNearbyShopsStatus('locating');
+    setNearbyShopsError(null);
+
+    const locResult = await requestUserCoordinates();
+    if (locResult.status !== 'granted' || !locResult.coordinates) {
+      setNearbyShopsStatus(
+        locResult.status === 'denied' ? 'denied' : 'error'
+      );
+      setNearbyShopsError(
+        locResult.errorMessage ?? 'Unable to read device location.'
+      );
+      return;
+    }
+
+    const coords = locResult.coordinates;
+    setUserCoordinates(coords);
+    setNearbyShopsStatus('searching');
+
+    try {
+      const result = await findNearestMedicalShops(
+        coords.latitude,
+        coords.longitude
+      );
+      setUserLocalityLabel(result.localityLabel);
+      setNearbyShops(result.shops);
+      setNearbyShopsStatus('ready');
+      if (result.shops.length === 0) {
+        setNearbyShopsError(
+          'No mapped medical shops returned for this exact spot. Use the GPS Maps links below to view nearby stores.'
+        );
+      }
+    } catch {
+      setNearbyShopsStatus('error');
+      setNearbyShopsError(
+        'Location captured, but nearby medical shop lookup timed out. Use the GPS Maps link below.'
+      );
+    }
+  }, []);
+
   const value = useMemo<MediMindContextValue>(
     () => ({
       user,
@@ -911,6 +975,12 @@ export const MediMindProvider: React.FC<{
       alarmFeedback,
       isHydrated,
       isCloudSynced,
+      userCoordinates,
+      userLocalityLabel,
+      nearbyShops,
+      nearbyShopsStatus,
+      nearbyShopsError,
+      handleFindNearbyMedicalShops,
       handlePrescriptionScan,
       handleCommitDecodedPrescription,
       handleToggleDose,
@@ -946,6 +1016,12 @@ export const MediMindProvider: React.FC<{
       alarmFeedback,
       isHydrated,
       isCloudSynced,
+      userCoordinates,
+      userLocalityLabel,
+      nearbyShops,
+      nearbyShopsStatus,
+      nearbyShopsError,
+      handleFindNearbyMedicalShops,
       handlePrescriptionScan,
       handleCommitDecodedPrescription,
       handleToggleDose,

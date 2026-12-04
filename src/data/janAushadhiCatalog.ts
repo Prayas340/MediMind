@@ -1,4 +1,5 @@
 import { JanAushadhiMedicine } from '../types/medical';
+import { buildJanAushadhiMedicineUrl } from '../utils/janAushadhiLinks';
 import { findCatalogAliasId } from './prescriptionCalibration';
 
 /**
@@ -6,7 +7,7 @@ import { findCatalogAliasId } from './prescriptionCalibration';
  * reference catalog. Used strictly as a browsable Generics reference directory
  * and local compound matcher — never injected into user's personal Today or Records state.
  */
-export const JAN_AUSHADHI_CATALOG: readonly JanAushadhiMedicine[] = [
+const RAW_JAN_AUSHADHI_CATALOG: readonly JanAushadhiMedicine[] = [
   {
     id: 'pmbjp_1506',
     pmbjpCode: '1506',
@@ -333,6 +334,16 @@ export const JAN_AUSHADHI_CATALOG: readonly JanAushadhiMedicine[] = [
     usageNote: 'Dissolve one full sachet in 1 litre of clean drinking water and consume within 24 hours.',
   },
 ] as const;
+
+export const JAN_AUSHADHI_CATALOG: readonly JanAushadhiMedicine[] =
+  RAW_JAN_AUSHADHI_CATALOG.map((entry) => ({
+    ...entry,
+    officialUrl: buildJanAushadhiMedicineUrl({
+      pmbjpCode: entry.pmbjpCode,
+      genericName: entry.genericName,
+      activeSalt: entry.activeComposition,
+    }),
+  }));
 
 function normalizeSaltTokens(text: string): string[] {
   return text

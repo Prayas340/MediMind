@@ -1,4 +1,5 @@
 import { GenericAlternative, JanAushadhiMedicine } from '../types/medical';
+import { buildJanAushadhiMedicineUrl } from '../utils/janAushadhiLinks';
 
 /**
  * Curated clinical handwriting & Indian/Asian shorthand calibration guide derived
@@ -221,6 +222,11 @@ export function findExtendedGenericAlternative(
         isJanAushadhi: entry.isJanAushadhi,
         compoundMatchVerified: true,
         usageNote: entry.usageNote,
+        officialUrl: buildJanAushadhiMedicineUrl({
+          pmbjpCode: entry.pmbjpCode,
+          genericName: entry.genericName,
+          activeSalt: entry.activeSalt,
+        }),
       },
     };
   }
