@@ -4,10 +4,12 @@ import * as Linking from 'expo-linking';
 import { MedicineModalTarget } from '../types/medical';
 import { formatInr, formatSavingsPercent } from '../utils/formatting';
 import { IconSlot } from './IconSlot';
+import { RemoveMedicineButton } from './RemoveMedicineButton';
 
 interface MedicineDetailModalProps {
   target: MedicineModalTarget | null;
   onClose: () => void;
+  onRemoveMedicine?: (medicineId: string) => Promise<void>;
 }
 
 interface PharmacyLinkItem {
@@ -24,6 +26,7 @@ interface PharmacyLinkItem {
 export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
   target,
   onClose,
+  onRemoveMedicine,
 }) => {
   const [linkError, setLinkError] = useState<string | null>(null);
 
@@ -331,6 +334,22 @@ export const MedicineDetailModal: React.FC<MedicineDetailModalProps> = ({
                     </Text>
                   ) : null}
                 </View>
+
+                {target?.kind === 'scanned' && onRemoveMedicine ? (
+                  <View className="border-t border-[#8EB69B] pt-4 gap-2">
+                    <Text className="font-grotesk-medium text-xs text-[#235347]/75">
+                      No longer taking {target.medicine.brandName}?
+                    </Text>
+                    <RemoveMedicineButton
+                      medicineName={target.medicine.brandName}
+                      fullWidth
+                      onConfirm={async () => {
+                        await onRemoveMedicine(target.medicine.id);
+                        onClose();
+                      }}
+                    />
+                  </View>
+                ) : null}
               </ScrollView>
             </>
           ) : null}

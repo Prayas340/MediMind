@@ -30,6 +30,7 @@ import { signOutMediMind } from '../services/firebaseConfig';
 import {
   clearUserFirestoreData,
   isFirestoreAvailable,
+  removeMedicineFromFirestore,
   savePrescriptionAndTimetableToFirestore,
   subscribeUserPrescriptions,
   subscribeUserTimetable,
@@ -106,6 +107,10 @@ export interface MediMindContextValue {
   ) => Promise<void>;
   handleCommitDecodedPrescription: () => Promise<void>;
   handleToggleDose: (slotId: string) => Promise<void>;
+  handleRemoveMedicine: (
+    medicineId: string,
+    fallbackSlotId?: string
+  ) => Promise<void>;
   handlePlayVoiceInstruction: (slot: TimetableSlot) => Promise<void>;
   handleShareCaregiverSummary: () => Promise<void>;
   handleTestAlarmBuzz: () => Promise<void>;
@@ -624,6 +629,111 @@ export const MediMindProvider: React.FC<{
   );
 
   /**
+   * Discontinues and removes a medicine from Today's Timetable, Generics,
+   * scheduled dose alarms, AsyncStorage, and Cloud Firestore.
+   */
+  const handleRemoveMedicine = useCallback(
+    async (medicineId: string, fallbackSlotId?: string) => {
+      const slotsToRemove = slotsRef.current.filter(
+        (slot) =>
+          slot.medicineId === medicineId ||
+          (fallbackSlotId ? slot.id === fallbackSlotId : false)
+      );
+      const removedSlotIds = slotsToRemove.map((s) => s.id);
+      const removedSlotIdSet = new Set(removedSlotIds);
+
+      if (speakingSlotId && removedSlotIdSet.has(speakingSlotId)) {
+        await Speech.stop();
+        setSpeakingSlotId(null);
+      }
+
+      for (const slot of slotsToRemove) {
+        await cancelAllSlotNotifications(slot);
+      }
+
+      const targetMedicine = medicinesRef.current.find((m) => m.id === medicineId);
+      const targetRxId =
+        targetMedicine?.prescriptionId ?? slotsToRemove[0]?.prescriptionId;
+
+      const affectedRx =
+        prescriptionsRef.current.find(
+          (rx) =>
+            rx.id === targetRxId || rx.medicines.some((m) => m.id === medicineId)
+        ) ?? null;
+
+      let updatedRx: Prescription | null = null;
+      let shouldDeleteRx = false;
+      let nextPrescriptions = prescriptionsRef.current;
+
+      if (affectedRx) {
+        const remainingMeds = affectedRx.medicines.filter(
+          (m) => m.id !== medicineId
+        );
+        const remainingMedIds = new Set(remainingMeds.map((m) => m.id));
+        const remainingWarnings = (affectedRx.safetyWarnings ?? []).filter(
+          (w) =>
+            w.relatedMedicineIds.length === 0 ||
+            w.relatedMedicineIds.some((id) => remainingMedIds.has(id))
+        );
+        updatedRx = {
+          ...affectedRx,
+          medicines: remainingMeds,
+          safetyWarnings: remainingWarnings,
+        };
+        shouldDeleteRx = remainingMeds.length === 0;
+        nextPrescriptions = shouldDeleteRx
+          ? prescriptionsRef.current.filter((rx) => rx.id !== affectedRx.id)
+          : prescriptionsRef.current.map((rx) =>
+              rx.id === affectedRx.id ? updatedRx! : rx
+            );
+      }
+
+      const nextMedicines = medicinesRef.current.filter(
+        (m) => m.id !== medicineId
+      );
+      const nextSlots = slotsRef.current.filter(
+        (s) => !removedSlotIdSet.has(s.id)
+      );
+      const nextWarnings = nextPrescriptions.flatMap(
+        (rx) => rx.safetyWarnings ?? []
+      );
+
+      prescriptionsRef.current = nextPrescriptions;
+      medicinesRef.current = nextMedicines;
+      slotsRef.current = nextSlots;
+      warningsRef.current = nextWarnings;
+
+      setPrescriptions(nextPrescriptions);
+      setMedicines(nextMedicines);
+      setTimetableSlots(nextSlots);
+      setSafetyWarnings(nextWarnings);
+      setSelectedMedicineTarget((prev) =>
+        prev?.kind === 'scanned' && prev.medicine.id === medicineId ? null : prev
+      );
+
+      await persistSnapshot({
+        prescriptions: nextPrescriptions,
+        medicines: nextMedicines,
+        timetableSlots: nextSlots,
+        safetyWarnings: nextWarnings,
+      });
+
+      try {
+        await removeMedicineFromFirestore(
+          userId,
+          removedSlotIds,
+          updatedRx,
+          shouldDeleteRx
+        );
+        setIsCloudSynced(true);
+      } catch {
+        // Removed cleanly in AsyncStorage; Cloud Firestore sync will converge on reconnect.
+      }
+    },
+    [persistSnapshot, speakingSlotId, userId]
+  );
+
+  /**
    * Triggers vernacular TTS readout via expo-speech for the selected timetable slot.
    */
   const handlePlayVoiceInstruction = useCallback(
@@ -804,6 +914,7 @@ export const MediMindProvider: React.FC<{
       handlePrescriptionScan,
       handleCommitDecodedPrescription,
       handleToggleDose,
+      handleRemoveMedicine,
       handlePlayVoiceInstruction,
       handleShareCaregiverSummary,
       handleTestAlarmBuzz,
@@ -838,6 +949,7 @@ export const MediMindProvider: React.FC<{
       handlePrescriptionScan,
       handleCommitDecodedPrescription,
       handleToggleDose,
+      handleRemoveMedicine,
       handlePlayVoiceInstruction,
       handleShareCaregiverSummary,
       handleTestAlarmBuzz,

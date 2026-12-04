@@ -176,3 +176,44 @@ export async function clearUserFirestoreData(uid: string): Promise<void> {
 
   await batch.commit();
 }
+
+/**
+ * Removes a discontinued medicine's timetable slots and updates/deletes
+ * its parent prescription document atomically in Cloud Firestore.
+ */
+export async function removeMedicineFromFirestore(
+  uid: string,
+  slotIds: string[],
+  updatedPrescription: Prescription | null,
+  shouldDeletePrescription: boolean
+): Promise<void> {
+  const firestore = getFirestoreDb();
+  if (!firestore) {
+    return;
+  }
+
+  const batch = writeBatch(firestore);
+  for (const slotId of slotIds) {
+    batch.delete(doc(firestore, 'users', uid, 'timetable', slotId));
+  }
+
+  if (updatedPrescription) {
+    const rxDoc = doc(
+      firestore,
+      'users',
+      uid,
+      'prescriptions',
+      updatedPrescription.id
+    );
+    if (shouldDeletePrescription) {
+      batch.delete(rxDoc);
+    } else {
+      batch.update(rxDoc, {
+        medicines: sanitizeForFirestore(updatedPrescription.medicines),
+        safetyWarnings: sanitizeForFirestore(updatedPrescription.safetyWarnings),
+      });
+    }
+  }
+
+  await batch.commit();
+}

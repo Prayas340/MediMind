@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { IconSlot } from '../components/IconSlot';
+import { RemoveMedicineButton } from '../components/RemoveMedicineButton';
 import { useMediMind } from '../context/MediMindContext';
 import { JAN_AUSHADHI_CATALOG } from '../data/janAushadhiCatalog';
 import { MEDIMIND_COLORS } from '../theme/colors';
@@ -23,7 +24,12 @@ const GENERICS_PHONE_MINT = require('../../assets/icons/generics-phone-mint.png'
 type GenericsFilterMode = 'all' | 'scanned';
 
 export const GenericsScreen: React.FC = () => {
-  const { medicines, setActiveTab, openMedicineDetail } = useMediMind();
+  const {
+    medicines,
+    setActiveTab,
+    openMedicineDetail,
+    handleRemoveMedicine,
+  } = useMediMind();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterMode, setFilterMode] = useState<GenericsFilterMode>('all');
 
@@ -231,12 +237,8 @@ export const GenericsScreen: React.FC = () => {
                   );
 
                   return (
-                    <Pressable
+                    <View
                       key={item.id}
-                      onPress={() =>
-                        openMedicineDetail({ kind: 'scanned', medicine: item })
-                      }
-                      accessibilityRole="button"
                       className="border border-[#8EB69B] bg-[#DAF1DE] rounded-2xl p-4 gap-3.5"
                     >
                       {/* Active Salt Header */}
@@ -309,14 +311,30 @@ export const GenericsScreen: React.FC = () => {
                         </View>
                       </View>
 
-                      <View className="flex-row items-center justify-between pt-2 border-t border-[#8EB69B]/50">
-                        <Text className="font-grotesk-bold text-xs text-[#235347]">
-                          Tap for Composition & Buy Links
-                        </Text>
-                        {/* ICON_SLOT: external_link */}
-                        <IconSlot name="external_link" size="sm" />
+                      <View className="flex-row items-center justify-between gap-2 pt-2 border-t border-[#8EB69B]/50">
+                        <Pressable
+                          onPress={() =>
+                            openMedicineDetail({
+                              kind: 'scanned',
+                              medicine: item,
+                            })
+                          }
+                          accessibilityRole="button"
+                          className="flex-1 flex-row items-center gap-2 py-1"
+                        >
+                          <Text className="font-grotesk-bold text-xs text-[#235347]">
+                            View Composition & Buy Links
+                          </Text>
+                          {/* ICON_SLOT: external_link */}
+                          <IconSlot name="external_link" size="sm" />
+                        </Pressable>
+
+                        <RemoveMedicineButton
+                          medicineName={item.brandName}
+                          onConfirm={() => handleRemoveMedicine(item.id)}
+                        />
                       </View>
-                    </Pressable>
+                    </View>
                   );
                 })}
               </View>

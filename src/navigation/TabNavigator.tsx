@@ -57,6 +57,7 @@ export const TabNavigator: React.FC = () => {
     setActiveTab,
     selectedMedicineTarget,
     closeMedicineDetail,
+    handleRemoveMedicine,
   } = useMediMind();
   const insets = useSafeAreaInsets();
 
@@ -122,6 +123,7 @@ export const TabNavigator: React.FC = () => {
       <MedicineDetailModal
         target={selectedMedicineTarget}
         onClose={closeMedicineDetail}
+        onRemoveMedicine={handleRemoveMedicine}
       />
     </View>
   );

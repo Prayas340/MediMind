@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { IconSlot } from '../components/IconSlot';
+import { RemoveMedicineButton } from '../components/RemoveMedicineButton';
 import { useMediMind } from '../context/MediMindContext';
 import {
   ROUTINE_WINDOW_DEFAULTS,
@@ -23,6 +24,7 @@ export const TodayScreen: React.FC = () => {
     setActiveTab,
     openMedicineDetail,
     handleToggleDose,
+    handleRemoveMedicine,
     handlePlayVoiceInstruction,
     handleShareCaregiverSummary,
   } = useMediMind();
@@ -215,20 +217,31 @@ export const TodayScreen: React.FC = () => {
                             </View>
                           </Pressable>
 
-                          {/* Right: Manual Voice Readout Slot */}
-                          <Pressable
-                            onPress={() => void handlePlayVoiceInstruction(slot)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Play voice instruction for ${slot.medicineName}`}
-                            className={`p-2.5 rounded-xl border ${
-                              isSpeaking
-                                ? 'border-[#235347] bg-[#8EB69B]/35'
-                                : 'border-[#8EB69B] bg-[#DAF1DE]'
-                            }`}
-                          >
-                            {/* ICON_SLOT: voice_play */}
-                            <IconSlot name="voice_play" size="md" />
-                          </Pressable>
+                          {/* Right: Voice Readout & Discontinue/Remove Controls */}
+                          <View className="items-end gap-1.5">
+                            <Pressable
+                              onPress={() =>
+                                void handlePlayVoiceInstruction(slot)
+                              }
+                              accessibilityRole="button"
+                              accessibilityLabel={`Play voice instruction for ${slot.medicineName}`}
+                              className={`p-2 rounded-xl border ${
+                                isSpeaking
+                                  ? 'border-[#235347] bg-[#8EB69B]/35'
+                                  : 'border-[#8EB69B] bg-[#DAF1DE]'
+                              }`}
+                            >
+                              {/* ICON_SLOT: voice_play */}
+                              <IconSlot name="voice_play" size="sm" />
+                            </Pressable>
+
+                            <RemoveMedicineButton
+                              medicineName={slot.medicineName}
+                              onConfirm={() =>
+                                handleRemoveMedicine(slot.medicineId, slot.id)
+                              }
+                            />
+                          </View>
                         </View>
                       );
                     })}
