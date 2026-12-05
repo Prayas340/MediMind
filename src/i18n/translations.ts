@@ -229,7 +229,7 @@ export const TRANSLATIONS: Record<VoiceLanguage, TranslationStrings> = {
     searchPlaceholder: 'Search by salt, brand, or condition...',
     allExamplesToggle: 'All 25 Jan Aushadhi Examples',
     scannedMatchesToggle: 'My Scanned Rx Matches',
-    saltMatchedSaverTitle: 'Salt-Matched Cost Saver',
+    saltMatchedSaverTitle: 'Cost Saver',
     saltMatchedSaverBody:
       'Scan a prescription to automatically compare expensive brand prices against identical-salt generic equivalents.',
     totalEstimatedSavings: 'Total Estimated Savings',
@@ -384,7 +384,7 @@ export const TRANSLATIONS: Record<VoiceLanguage, TranslationStrings> = {
     searchPlaceholder: 'ওষুধ, সল্ট বা ব্র্যান্ড খুঁজুন...',
     allExamplesToggle: 'সব ২৫টি জন ঔষধি তালিকা',
     scannedMatchesToggle: 'আমার স্ক্যান করা ওষুধ',
-    saltMatchedSaverTitle: 'সম-উপাদান সাশ্রয়ী বিকল্প',
+    saltMatchedSaverTitle: 'খরচ সাশ্রয়ী',
     saltMatchedSaverBody:
       'দামী ব্র্যান্ডের সাথে সমান রাসায়নিক উপাদানের সাশ্রয়ী জেনেরিক ওষুধ তুলনা করতে প্রেসক্রিপশন স্ক্যান করুন।',
     totalEstimatedSavings: 'মোট আনুমানিক সাশ্রয়',
@@ -538,7 +538,7 @@ export const TRANSLATIONS: Record<VoiceLanguage, TranslationStrings> = {
     searchPlaceholder: 'दवा, सॉल्ट या ब्रांड खोजें...',
     allExamplesToggle: 'सभी 25 जन औषधि उदाहरण',
     scannedMatchesToggle: 'मेरी स्कैन की हुई दवाइयाँ',
-    saltMatchedSaverTitle: 'समान-सॉल्ट बचत खोजक',
+    saltMatchedSaverTitle: 'खर्च बचत',
     saltMatchedSaverBody:
       'महंगे ब्रांड की तुलना समान सॉल्ट वाली किफायती जेनेरिक दवाओं से करने के लिए पर्चा स्कैन करें।',
     totalEstimatedSavings: 'कुल अनुमानित बचत',
@@ -658,3 +658,4 @@ export function translateMealTiming(
       return s.mealAnytime;
   }
 }
+
